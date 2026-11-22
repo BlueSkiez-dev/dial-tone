@@ -229,9 +229,35 @@
   flex: none;
 }
 /* Full-row slots stretch to the faceplate content width (304 px at 390). The SOS slot keeps its Figma size. */
+/* Group key slot (Figma 273:129): the 22 px caption row plus the bar of the state shown, with no
+   gap. GroupKeyBar.css fixes each bar height (open and loading 54, locked and held open 118), so
+   the slot is 76 or 140 and a Mode_Switch move or failure text never changes it (crypto 11.1). */
 .slot-group-key {
+  display: flex;
+  flex-direction: column;
   width: 100%;
-  height: 76px;
+  height: auto;
+}
+/* Silkscreen captions above the channel switch and the message well (Figma 273:2). Declared before the
+   more specific slot and message-block overrides below so the cascade is unchanged. */
+.silk-label {
+  margin: 0 0 11px;
+  padding: 0 4px;
+  font: var(--type-silk-caption);
+  letter-spacing: var(--type-silk-caption-tracking);
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+.slot-group-key > .silk-label {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  height: 22px;
+  margin: 0;
+  flex: none;
+}
+.slot-group-key > .group-key-bar {
+  flex: none;
 }
 .slot-quick-keys {
   width: 100%;
@@ -252,15 +278,6 @@
   overflow: hidden;
 }
 
-/* Silkscreen captions above the channel switch and the message well (Figma 273:2). */
-.silk-label {
-  margin: 0 0 11px;
-  padding: 0 4px;
-  font: var(--type-silk-caption);
-  letter-spacing: var(--type-silk-caption-tracking);
-  text-transform: uppercase;
-  color: var(--ink-2);
-}
 /* Message caption row (Figma 182:131): 22 px high, text centred, so the byte count shares its line. */
 .message-block > .silk-label {
   display: flex;

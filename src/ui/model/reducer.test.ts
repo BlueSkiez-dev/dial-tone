@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { INITIAL_GROUP_VIEW } from "./group-model";
 import {
   CARRIER_HOLD_MS,
   CONNECT_HOLD_MS,
@@ -26,7 +27,12 @@ const onboarded = () =>
     tape: [],
     draft: "",
     channel: "room",
-    flags: { onboarded: true, micWasGranted: false, firstPowerShown: false },
+    flags: {
+      onboarded: true,
+      micWasGranted: false,
+      firstPowerShown: false,
+      groupHint: null,
+    },
   });
 
 const ready = (): UiState =>
@@ -36,6 +42,8 @@ const ready = (): UiState =>
       { type: "power-tap", now: 0 },
       { type: "started", now: 0, mic: "live" },
       { type: "self-test-done", now: 600 },
+      // The Key_Store load has finished with no group (crypto Requirement 11.6).
+      { type: "group-view", view: { ...INITIAL_GROUP_VIEW, load: "done" } },
     ],
   );
 
@@ -260,6 +268,75 @@ describe("microphone processing hint and mic sheet rules", () => {
   });
 });
 
+describe("frame-heard event and the connect hold (crypto Requirements 16.1, 16.2)", () => {
+  const locked: Slip = {
+    kind: "locked",
+    id: "l",
+    at: 1,
+    text: "hi",
+    bytes: 2,
+    hop: 1,
+    group: "SHELTER",
+  };
+  const lockedNoKey: Slip = { kind: "locked-no-key", id: "n", at: 1, hop: 1 };
+
+  it("sets connectUntil when power is on and prints nothing", () => {
+    const s = ready();
+    const next = reduce(s, { type: "frame-heard", now: 1000 });
+    expect(next.connectUntil).toBe(1000 + CONNECT_HOLD_MS);
+    expect(next.tape).toBe(s.tape);
+    expect(statusView(next, 1001)).toMatchObject({ code: "CONNECT" });
+    expect(statusView(next, 1001).leds).toMatchObject({ MR: true, RD: true });
+    expect(signalDirection(next, 1001)).toBe("down");
+    expect(statusView(next, 1000 + CONNECT_HOLD_MS).code).toBe("OK");
+  });
+
+  it("returns the same state object when power is off or in self-test", () => {
+    const off = onboarded();
+    expect(reduce(off, { type: "frame-heard", now: 1000 })).toBe(off);
+    const st = run(onboarded(), [{ type: "power-tap", now: 0 }]);
+    expect(reduce(st, { type: "frame-heard", now: 100 })).toBe(st);
+  });
+
+  it("locked and locked-no-key slips hold CONNECT like a heard slip", () => {
+    for (const slip of [locked, lockedNoKey]) {
+      const s = run(ready(), [{ type: "slip", slip, now: 2000 }]);
+      expect(s.connectUntil).toBe(2000 + CONNECT_HOLD_MS);
+      expect(statusView(s, 2001)).toMatchObject({ code: "CONNECT" });
+    }
+  });
+
+  it("a later locked slip extends the hold set at arrival", () => {
+    const s = run(ready(), [
+      { type: "frame-heard", now: 1000 },
+      { type: "slip", slip: locked, now: 1500 },
+    ]);
+    expect(s.connectUntil).toBe(1500 + CONNECT_HOLD_MS);
+  });
+
+  it("a system slip does not set the hold", () => {
+    const sys: Slip = {
+      kind: "system",
+      id: "k",
+      at: 1,
+      noticeKey: "key-offer",
+    };
+    const s = run(ready(), [{ type: "slip", slip: sys, now: 1000 }]);
+    expect(s.connectUntil).toBe(0);
+  });
+
+  it("power off ends the hold, and a slip printed while off sets none", () => {
+    let s = run(ready(), [
+      { type: "frame-heard", now: 1000 },
+      { type: "power-tap", now: 1100 },
+    ]);
+    expect(s.connectUntil).toBe(0);
+    s = run(s, [{ type: "slip", slip: locked, now: 1200 }]);
+    expect(s.connectUntil).toBe(0);
+    expect(statusView(s, 1201).code).toBe("— — —");
+  });
+});
+
 describe("passed-on event", () => {
   const unreadable: Slip = {
     kind: "system",
@@ -292,5 +369,91 @@ describe("passed-on event", () => {
   it("returns the same state object for an unknown id", () => {
     const s = run(ready(), [{ type: "slip", slip: heard, now: 1 }]);
     expect(reduce(s, { type: "passed-on", id: "nope" })).toBe(s);
+  });
+});
+
+describe("group-hint event (crypto Requirements 14.5, 20.10)", () => {
+  it("starts with no Group_Hint on a first run", () => {
+    expect(initialState(null).flags.groupHint).toBeNull();
+  });
+
+  it("sets and clears the hint and leaves the other flags alone", () => {
+    const s = onboarded();
+    const set = reduce(s, { type: "group-hint", name: "Shelter 4" });
+    expect(set.flags).toEqual({ ...s.flags, groupHint: "Shelter 4" });
+    const cleared = reduce(set, { type: "group-hint", name: null });
+    expect(cleared.flags).toEqual(s.flags);
+    expect(cleared.tape).toBe(s.tape);
+  });
+
+  it("changes nothing for the same name or a name that is not a Valid_Group_Name", () => {
+    const set = reduce(onboarded(), { type: "group-hint", name: "Shelter 4" });
+    expect(reduce(set, { type: "group-hint", name: "Shelter 4" })).toBe(set);
+    for (const bad of ["", " lead", "a\u0001b", "é".repeat(17), "x\ud800"]) {
+      expect(reduce(set, { type: "group-hint", name: bad })).toBe(set);
+    }
+  });
+
+  it("hydrate carries the saved hint", () => {
+    const s = reduce(onboarded(), {
+      type: "hydrate",
+      saved: {
+        tape: [],
+        draft: "",
+        channel: "room",
+        flags: {
+          onboarded: true,
+          micWasGranted: false,
+          firstPowerShown: true,
+          groupHint: "Ridge",
+        },
+      },
+    });
+    expect(s.flags.groupHint).toBe("Ridge");
+  });
+});
+
+describe("group-view event (crypto Requirements 11.6, 4.12)", () => {
+  const done = { ...INITIAL_GROUP_VIEW, load: "done" as const };
+
+  it("starts pending and keeps Transmit disabled until the load is done", () => {
+    const pending = run(ready(), [
+      { type: "group-view", view: INITIAL_GROUP_VIEW },
+      { type: "draft", text: "hello" },
+    ]);
+    expect(pending.group.load).toBe("pending");
+    expect(transmitState(pending)).toBe("disabled");
+    const s = run(pending, [{ type: "group-view", view: done }]);
+    expect(s.group).toBe(done);
+    expect(transmitState(s)).toBe("default");
+    expect(run(s, [{ type: "group-view", view: done }])).toBe(s);
+  });
+
+  it("uses the Locked limit while the Send_Mode is Locked", () => {
+    const locked = {
+      ...done,
+      group: {
+        name: "Ridge",
+        checkWords: ["a", "b", "c", "d"],
+        locked: true,
+        persisted: true,
+      },
+    };
+    const text = "a".repeat(120); // over 112 (Locked), under 128 (Open)
+    const open = run(ready(), [{ type: "draft", text }]);
+    expect(transmitState(open)).toBe("default");
+    const s = run(open, [{ type: "group-view", view: locked }]);
+    expect(transmitState(s)).toBe("disabled");
+    expect(s.draft).toBe(text);
+  });
+
+  it("tx-end with keepDraft leaves the draft", () => {
+    const s = run(ready(), [
+      { type: "draft", text: "keep" },
+      { type: "tx-start", now: 10, airtimeMs: 100 },
+      { type: "tx-end", now: 20, ok: true, slip: null, keepDraft: true },
+    ]);
+    expect(s.draft).toBe("keep");
+    expect(s.tx.phase).toBe("idle");
   });
 });

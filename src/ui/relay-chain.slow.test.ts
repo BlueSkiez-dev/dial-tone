@@ -171,6 +171,7 @@ async function phone(): Promise<Phone> {
     },
     clock,
     vibrate: null,
+    keyStore: null,
   });
   c.powerTap();
   await settle();

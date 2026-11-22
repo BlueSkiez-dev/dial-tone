@@ -2,7 +2,7 @@
 
 ## Introduction
 
-The ui-shell is the installable app shell and the main device screen of Dial Tone. It scaffolds the project (Vite, TypeScript, Preact, `vite-plugin-pwa`), builds the device from the Figma file `VDyiOLNBAavxsBHP15j1Sj` (States page `191:2`, Components page `191:3`, New screens page `219:2`), and connects it to `src/protocol` and `src/audio`. It covers plain, unencrypted text messages only. SOS, quick keys and the group key bar are left out, but their space is kept. Crypto and relay come in later specs. This spec also completes audio-transport tasks 11 to 13 (browser glue, Playwright tests, offline test, CPU measurement). These requirements are derived from the approved `design.md` in this folder.
+The ui-shell is the installable app shell and the main device screen of Dial Tone. It scaffolds the project (Vite, TypeScript, Preact, `vite-plugin-pwa`), builds the device from the Figma file `VDyiOLNBAavxsBHP15j1Sj` (States page `191:2`, Components page `191:3`, New screens page `219:2`), and connects it to `src/protocol` and `src/audio`. It covers plain, unencrypted text messages only. SOS, quick keys and the group key bar are left out, but their space is kept. Crypto and relay come in later specs. The `crypto` spec (its Requirement 20) amends Requirements 4.1, 4.7, 5.2, 5.5 to 5.7, 6.1 to 6.3, 6.7, 7.5, 14.3, 14.6, 15.1 to 15.4, 16.1, 16.3 and 16.5 and the Well_Limit glossary entry, and adds criterion 6.10, so that the live app mounts the group key bar and sends and prints locked messages. This spec also completes audio-transport tasks 11 to 13 (browser glue, Playwright tests, offline test, CPU measurement). These requirements are derived from the approved `design.md` in this folder.
 
 Evidence rule: a number in these requirements is taken from Figma, from `src/protocol`, from `docs/FIELD-FINDINGS.md`, or is marked "design parameter". A design parameter may be changed by editing one constant and the test that pins it.
 
@@ -16,7 +16,7 @@ Evidence rule: a number in these requirements is taken from Figma, from `src/pro
 - **UiTransport**: The subset of `AudioTransport` that the UI uses (`start`, `restartMic`, `stop`, `setProfile`, `send`, `airtimeMs`, `setListening`, `subscribe`, `analyser`, `profile`).
 - **FakeTransport**: A deterministic `UiTransport` for `vite dev` and tests. It uses no microphone, worklet or WASM.
 - **Real_Transport**: `createAudioTransport` from `src/audio`.
-- **Well_Limit**: `plaintextCapacity({ encrypted: false, multi: false })` from `src/protocol`, 128 at the time of writing.
+- **Well_Limit**: `plaintextCapacity({ encrypted, multi: false })` from `src/protocol`, where `encrypted` is true while the `crypto` Send_Mode is Locked and false while it is Open: 128 bytes open and 112 bytes locked at the time of writing.
 - **Byte_Meter**: The 24-segment meter in the message well.
 - **Lit_Count**: The number of lit Byte_Meter segments, `min(24, ceil(bytes * 24 / limit))`, 0 at 0 bytes.
 - **Status_Window**: The smoked-glass window with six LEDs (MR, AA, CD, OH, RD, SD), the result-code readout and a hint.
@@ -33,7 +33,7 @@ Evidence rule: a number in these requirements is taken from Figma, from `src/pro
 - **Pages_URL**: `https://blueskiez-dev.github.io/dial-tone/`.
 - **Figma_Main**: The Figma frame with node id `0:1` in file `VDyiOLNBAavxsBHP15j1Sj`, read through the Figma MCP, which is the source of truth for requirement 21.
 - **Prototype_Reference**: `c:\Users\TEA\Desktop\Hackathons\Kiroween\dial-tone\prototype\index.html`, a working CSS reference for the same design, used to read values only and never copied as code.
-- **Reserved_Slot**: One of the three containers of requirement 15 (group key bar, quick keys, SOS) that hold no live content in this spec.
+- **Reserved_Slot**: One of the three containers of requirement 15 (group key bar, quick keys, SOS). The quick keys and SOS slots hold no live content. The group key slot holds the Group_Key_Bar of the `crypto` spec.
 - **Chassis_Detail**: One of the decorative parts of requirement 21.2: chassis corner screws, POWER label, title deboss, channel key grille ticks, side rail with dimple and slot, bottom grille, and sheet screws.
 - **System_Slip**: A Slip of kind `system` or `update-ready`, printed on the grey system paper.
 - **Contrast_Ratio**: The WCAG 2.x relative-luminance contrast ratio between two colours.
@@ -44,6 +44,9 @@ Evidence rule: a number in these requirements is taken from Figma, from `src/pro
 - **Update_Ready_Slip**: The System_Slip of kind `update-ready`, Figma Slip variant `270:462`, with the buttons "Later" and "Restart now".
 - **Slip_Button**: One of the buttons "Later" and "Restart now" on the Update_Ready_Slip.
 - **Button_Boundary**: The colour that forms the visible edge of a Slip_Button against the System_Slip paper: the border Token where the Slip_Button has a border, otherwise the fill Token.
+- **Send_Mode**, **Mode_Switch**, **Key_Store**, **Group_Key_Bar**, **Locked_Slip**, **Locked_No_Key_Slip**, **Valid_Group_Name**, **Group_Hint**, **GROUP_KEY_LEN**: As defined in the `crypto` spec.
+- **Unreadable_Notice**, **Passed_On_Flag**, **Message_Key**, **Relay_State**: As defined in the `relay` spec.
+- **KEY_OFFER**, **TAG_LEN**: As defined in the `frame-protocol` spec.
 
 ## Requirements
 
@@ -100,13 +103,13 @@ Evidence rule: a number in these requirements is taken from Figma, from `src/pro
 
 #### Acceptance Criteria
 
-1. THE Device_Screen SHALL take the limit from `plaintextCapacity({ encrypted: false, multi: false })` and SHALL NOT contain a fixed limit number.
+1. THE Device_Screen SHALL take the limit from the Well_Limit and SHALL NOT contain a fixed limit number.
 2. THE Device_Screen SHALL count UTF-8 bytes with `utf8ByteLength`, not characters.
 3. THE Byte_Meter SHALL light `min(24, ceil(bytes * 24 / limit))` segments, SHALL light 0 segments at 0 bytes, SHALL never light more than 24, and SHALL never light fewer segments as `bytes` grows with the limit fixed, so that 41 bytes of a 128 byte limit light 8 segments (State 03).
 4. WHILE the byte count is not over the limit, THE Byte_Meter SHALL colour lit segments 1 to 19 with `--meter-ok` and lit segments 20 to 24 with `--meter-warn`, and SHALL draw unlit segments in the unlit Token colour.
 5. WHEN the byte count is greater than the limit, THE Byte_Meter SHALL draw all 24 segments with `--amber` and a 4 px glow, SHALL show the label "Too long" and the byte count in bold `--ink`, and SHALL never use a red Token.
 6. THE Byte_Meter SHALL have 24 segments of 6 px height and radius 1.
-7. THE message well SHALL show the byte count and the limit in the form "41 / 128 B", with the limit from criterion 1.
+7. THE message well SHALL show the byte count and the limit from criterion 1 in the form "41 / 112 B" while the Send_Mode is Locked and "41 / 128 B" while the Send_Mode is Open.
 
 ### Requirement 5: Message well
 
@@ -115,12 +118,12 @@ Evidence rule: a number in these requirements is taken from Figma, from `src/pro
 #### Acceptance Criteria
 
 1. THE message well SHALL be a recessed text field that accepts any text, including text over the limit.
-2. THE message well SHALL show the airtime as "~2.2 s on air" using the value from the transport's airtime event for the frame length `bytes + frameOverhead(1)`, and SHALL show a dash while the value is unknown.
+2. THE message well SHALL show the airtime as "~2.2 s on air" using the value from the transport's airtime event for the frame length `bytes + frameOverhead(1) + TAG_LEN` while the Send_Mode is Locked and `bytes + frameOverhead(1)` while the Send_Mode is Open, so that a 41-byte draft asks for 69 bytes when Locked and 53 bytes when Open, and SHALL show a dash while the value is unknown.
 3. WHEN the byte count is over the limit, THE Device_Screen SHALL disable the Transmit key and SHALL keep the draft text unchanged.
 4. THE message well SHALL be disabled while the power is off.
-5. WHEN the draft changes in a way that changes the frame length, THE Controller SHALL request the airtime once for that length.
-6. WHEN the Controller sees a distinct frame length for the first time on the current channel, THE Controller SHALL issue one airtime request for that length and SHALL cache the result.
-7. WHEN the draft returns to a frame length whose airtime is already cached for the current channel, THE Controller SHALL reuse the cached result and SHALL issue no further airtime request.
+5. WHEN the draft or the Send_Mode changes in a way that changes the frame length, THE Controller SHALL request the airtime once for that length, as criteria 6 and 7 state. A Send_Mode change counts as a change of frame length.
+6. WHEN the Controller sees a distinct frame length for the first time on the current channel, after a draft change or a Send_Mode change, THE Controller SHALL issue one airtime request for that length and SHALL cache the result.
+7. WHEN the draft or a Send_Mode change returns to a frame length whose airtime is already cached for the current channel, THE Controller SHALL reuse the cached result and SHALL issue no further airtime request.
 
 ### Requirement 6: Sending
 
@@ -128,15 +131,16 @@ Evidence rule: a number in these requirements is taken from Figma, from `src/pro
 
 #### Acceptance Criteria
 
-1. THE Transmit key SHALL be enabled only when the power is on, there is no fault, the draft has at least 1 byte and at most the Well_Limit, and no transmission is in flight.
-2. WHEN the user taps Transmit, THE Controller SHALL build the wire bytes with `splitPayload`, `newMessageId`, `makeFrames` and `encodeFrame` from `src/protocol`, and SHALL pass them to `UiTransport.send`.
-3. IF the draft is empty or over the Well_Limit, THEN THE send path SHALL return an error before it calls `splitPayload`, `newMessageId`, `makeFrames`, `encodeFrame` or `send`.
+1. THE Transmit key SHALL be enabled only when the power is on, there is no fault, the draft has at least 1 byte and at most the Well_Limit, no transmission is in flight, and the Key_Store load at start-up has finished (`crypto` Requirement 11.6).
+2. WHEN the user taps Transmit, THE Controller SHALL build the wire bytes with `splitPayload`, `newMessageId`, `makeFrames` and `encodeFrame` from `src/protocol`, and also with `sealBody` while the Send_Mode is Locked, and SHALL pass them to `UiTransport.send`.
+3. IF the draft is empty or over the Well_Limit, THEN THE send path SHALL return an error before it calls `splitPayload`, `newMessageId`, `sealBody`, `makeFrames`, `encodeFrame` or `send`.
 4. WHILE a transmission is in flight, THE Transmit key SHALL show the Sending state with its light strip filling over the airtime, THE Status_Window SHALL light SD and show `ATDT` with the airtime, AND THE signal line SHALL pulse up.
 5. WHEN `send` returns ok, THE Tape SHALL print a Sent slip with the text, the byte count, the channel and the airtime, and THE draft SHALL be cleared.
 6. IF `send` returns an error other than `BUSY`, THEN THE Status_Window SHALL show `ERROR` for 3 seconds (design parameter), THE Tape SHALL print a System notice slip with a plain reason, and THE draft SHALL be kept.
-7. THE send path SHALL build frames of type TEXT, unencrypted, hop 0 and a TTL constant `SEND_TTL` (design parameter), with attempt 0, and every wire SHALL be at most 140 bytes.
+7. WHILE the Send_Mode is Locked at the time of the Transmit tap, THE send path SHALL build one frame of type TEXT with the encrypted flag set, hop 0, a TTL constant `SEND_TTL` (design parameter), attempt 0 and a body equal to the output of `sealBody` (ciphertext followed by the TAG_LEN-byte tag), AND WHILE the Send_Mode is Open, THE send path SHALL build unencrypted TEXT frames with hop 0, TTL `SEND_TTL` and attempt 0. Every wire SHALL be at most 140 bytes.
 8. WHEN `send` returns `BUSY`, THE Transmit key SHALL flash briefly (design parameter 600 ms), and THE Status_Window SHALL NOT show the `ERROR` readout, so that the cue differs from the 3-second `ERROR` display of criterion 6.
 9. WHEN `send` returns `BUSY`, THE Controller SHALL keep the draft unchanged so that the user can retry.
+10. IF `sealBody` returns an error while the Send_Mode is Locked, THEN THE send path SHALL return that error, SHALL call neither `encodeFrame` nor `UiTransport.send`, SHALL build and send no unencrypted frame for that draft, and SHALL keep the draft unchanged, AND THE Status_Window SHALL show `ERROR` and THE Tape SHALL print a System notice slip with a plain reason, as for a send error in criterion 6.6.
 
 ### Requirement 7: Receiving and the Tape
 
@@ -148,7 +152,7 @@ Evidence rule: a number in these requirements is taken from Figma, from `src/pro
 2. WHEN a `frame` event has `ownEcho` true, THE Tape SHALL print nothing.
 3. WHEN a `frame` event has a `frameKey` already seen in this session, THE Tape SHALL print nothing.
 4. THE Heard slip SHALL show the direction, hop, time and the text, and SHALL NOT show a mode, because the decoders do not report one.
-5. WHEN a `frame` event carries a type other than TEXT, or an encrypted frame, THE Tape SHALL print one System notice slip saying that this version cannot show it.
+5. WHEN the transport emits a `frame` event with `ownEcho` false and a Message_Key not in the Relay_State, THE Tape SHALL print, for an encrypted TEXT frame, exactly one Locked_Slip or exactly one Locked_No_Key_Slip (`crypto` Requirements 10.2, 10.3, 10.11, 10.12 and 10.13) and no System notice slip; for an encrypted frame of any other type, the Unreadable_Notice (`crypto` Requirement 10.7); for a KEY_OFFER, only the System_Slips of `crypto` Requirements 5 and 7; and for an unencrypted frame of a type other than TEXT and KEY_OFFER, one System notice slip saying that this version cannot show it.
 6. WHEN frames of one multi-frame TEXT message arrive in any order, THE Tape SHALL print one Heard slip after the last missing frame arrives, using `reassemble`, and SHALL print nothing before.
 7. WHEN a Heard slip prints, THE decoded text SHALL resolve out of static on the slip for a short time (design parameter 900 ms) and the Scope SHALL keep drawing.
 8. WHEN a frame is received, THE Status_Window SHALL light RD and show `CONNECT` for a hold time (design parameter 3 seconds), AND THE signal line SHALL pulse down.
@@ -261,10 +265,10 @@ Evidence rule: a number in these requirements is taken from Figma, from `src/pro
 
 1. THE app SHALL render the fixture for `?state=<name>` for every name in the Source_Map.
 2. THE Gallery SHALL provide a name for every state on the Figma States page (01 to 16), and for the Sheet and device screens in scope from the New screens page: onboarding 1 to 3, first power-on, microphone denied, microphone reset, install sheet, install notice and update ready.
-3. THE SOS states 07 and 08 SHALL be reachable only through `?state=sos-held` and `?state=sos-received`, AND the live app SHALL keep empty slots for SOS, the group key bar and the quick keys.
+3. THE SOS states 07 and 08 SHALL be reachable only through `?state=sos-held` and `?state=sos-received`, AND the live app SHALL keep empty slots for SOS and the quick keys, AND the live app SHALL mount the `GroupKeyBar` in the group key Reserved_Slot in every power state, as requirement 15.3 states.
 4. WHEN the live controls drive the FakeTransport, THE app SHALL reach States 01 to 06 and 09 to 16 with the same visible result as their Gallery fixtures.
 5. WHEN the `state` value is unknown, THE app SHALL ignore it and load normally.
-6. THE Gallery SHALL NOT read or write storage, and SHALL NOT start audio.
+6. THE Gallery SHALL read and write neither localStorage nor the Key_Store, SHALL open no IndexedDB database, SHALL call no `newGroupKey`, and SHALL NOT start audio, as `crypto` Requirement 18.2 states.
 7. THE Gallery SHALL be available in the production build.
 
 ### Requirement 15: Reserved slots
@@ -273,10 +277,10 @@ Evidence rule: a number in these requirements is taken from Figma, from `src/pro
 
 #### Acceptance Criteria
 
-1. WHILE the feature of a Reserved_Slot (group key bar, quick keys or SOS button) is not mounted by the live app, THE Device_Screen SHALL collapse that Reserved_Slot as specified in requirement 21.1.
-2. WHEN the feature of a Reserved_Slot is mounted by the live app, THE Device_Screen SHALL give that Reserved_Slot the height of its Figma frame recorded in the Source_Map, as specified in requirement 21.3.
-3. THE `SosButton`, `QuickKeys` and `GroupKeyBar` components SHALL exist for the Gallery and SHALL NOT be mounted by the live app.
-4. THE live app SHALL NOT print Relayed, SOS, Locked, Location or I'm safe slips, and a Heard slip SHALL omit the "Pass it on" button until the relay spec exists.
+1. WHILE the quick keys and the SOS button are not mounted by the live app, THE Device_Screen SHALL collapse their two Reserved_Slots to 0 by 0 px as specified in requirement 21.1, so that requirement 21.2 (the Transmit key fills 100% of its row width, within 1 px) still holds.
+2. WHILE the live app mounts the `GroupKeyBar`, THE Device_Screen SHALL give the group key Reserved_Slot the slot height that the Source_Map records for the Group_Key_Bar state shown (Open, Loading, Locked with switch or Held open), within 1 px, as specified in requirement 21.3.
+3. THE live app SHALL mount the `GroupKeyBar` in the group key Reserved_Slot in every power state, AND THE `SosButton` and `QuickKeys` components SHALL exist for the Gallery and SHALL NOT be mounted by the live app.
+4. THE live app SHALL print Locked_Slips and Locked_No_Key_Slips, SHALL NOT print Relayed, SOS, Location or I'm safe slips, and a Heard slip SHALL omit the "Pass it on" button until the relay spec exists.
 
 ### Requirement 16: Persistence
 
@@ -284,11 +288,11 @@ Evidence rule: a number in these requirements is taken from Figma, from `src/pro
 
 #### Acceptance Criteria
 
-1. THE Persistence_Flag `PERSIST_ENABLED` SHALL turn the storing of the tape and the draft on or off, AND the onboarding, microphone and first power-on flags SHALL persist either way.
+1. THE Persistence_Flag `PERSIST_ENABLED` SHALL turn the storing of the tape and the draft on or off, AND the onboarding, microphone and first power-on flags and the Group_Hint SHALL persist either way.
 2. THE app SHALL store the tape, the draft, the channel and the flags under the prefix `dialtone.v1.` in localStorage, debounced to one write per 300 ms.
-3. WHEN loading, THE app SHALL validate every field, drop invalid slips, cap text and the tape length, and SHALL NOT throw for any stored string.
+3. WHEN loading, THE app SHALL validate every field, drop invalid slips, cap text and the tape length, and SHALL NOT throw for any stored string or value. In addition to the slip kinds it accepts today, the stored tape SHALL accept: (a) the kind `locked` with text capped at 1,024 characters as in requirement 7.12, a byte count recomputed from the stored text with `utf8ByteLength`, a hop that is an integer from 0 to 15 (the range a `heard` slip accepts), a group name that is a Valid_Group_Name, and the Passed_On_Flag; (b) the kind `locked-no-key` with a hop from 0 to 15 and the Passed_On_Flag; (c) an optional group name on a `sent` slip that is a Valid_Group_Name; and (d) the System_Slip notice keys `key-offer`, `key-offer-bad`, `key-offer-same`, `joined`, `left`, `key-not-saved`, `key-may-be-cleared`, `key-gone` and `key-store-corrected`. A `locked` slip whose group name is missing or is not a Valid_Group_Name SHALL be dropped. A `sent` slip whose group name is present and is not a Valid_Group_Name SHALL be dropped. Any slip with a field whose value is an array SHALL be dropped. Only the fields listed in (a) to (d) SHALL be kept for the new kinds, so that a loaded `locked-no-key` slip has no text field whatever was stored. A Passed_On_Flag other than `true` SHALL be removed without dropping the slip. A stored Group_Hint that is not a Valid_Group_Name SHALL load as no Group_Hint.
 4. IF a storage call throws, THEN THE app SHALL continue without persistence for the session.
-5. THE app SHALL NOT store binary data, keys or audio.
+5. THE app SHALL NOT store binary data, keys or audio, except the one Key_Store record of the `crypto` spec, which holds the GROUP_KEY_LEN raw group key bytes, the group name and the Mode_Switch position (a boolean) in the IndexedDB database `dialtone.v1`. localStorage SHALL never hold key bytes in any encoding (raw, hex, base64, base64url or a JSON array of numbers).
 
 ### Requirement 17: Audio-transport amendments and completion
 

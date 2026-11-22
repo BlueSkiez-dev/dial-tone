@@ -1,42 +1,115 @@
-/* Group key bar. Figma 270:376: Open 304 x 54, Locked 304 x 66 at a 390 px viewport; fills its slot row (22.4). */
+/* Group key bar. Figma 270:376 (Open 270:361, Loading 318:60, Locked with switch 318:21,
+   Held open 318:39, Gallery Locked 270:375). Sizes at a 390 px viewport (crypto design table):
+   open 54, loading 54, locked 118, held-open 118, Gallery locked without switch 66.05.
+   Row 1: display (flex 1) + mini key, gap 10. Row 2 (group states): Mode switch 304 x 44, 8 px below. */
 .group-key-bar {
+  position: relative;
   display: flex;
-  align-items: stretch;
+  flex-direction: column;
   gap: 8px;
   width: 100%;
 }
 
-.group-key-bar[data-state="open"] {
+.group-key-bar[data-state="open"],
+.group-key-bar[data-state="loading"] {
   height: 54px;
 }
 
-.group-key-bar[data-state="locked"] {
+.group-key-bar[data-switch="true"] {
+  height: 118px;
+}
+
+.group-key-bar[data-state="locked"][data-switch="false"] {
+  height: 66.05px;
+}
+
+.group-key-row {
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+/* Key row of the two group states: 304 x 66 (display 225 + "Share" 69). */
+.group-key-bar[data-switch="true"] .group-key-row {
+  flex: none;
   height: 66px;
 }
 
+/* Glass display: radius 16, padding 10 / 14, gap 12 (padlock at x 14, text column at x 44). */
 .group-key-display {
+  position: relative;
   flex: 1 1 0;
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 0 12px;
-  border-radius: var(--radius-8);
-  background: linear-gradient(to bottom, var(--glass-hi), var(--glass));
-  box-shadow: var(--shadow-recess-3), var(--shadow-bezel);
+  gap: 12px;
+  box-sizing: border-box;
+  padding: 10px 14px;
+  border-radius: var(--radius-16);
+  /* Figma 318:22 / 318:61: radial, centre at 25% across and the top edge, radii 130% x 110% of the box,
+     --glass-hi at 0 to --glass at 70%. */
+  background: radial-gradient(
+    130% 110% at 25% 0,
+    var(--glass-hi),
+    var(--glass) 70%
+  );
+  box-shadow: var(--shadow-glass-ring), var(--shadow-recess-3);
 }
 
-.group-key-display img {
+/* Gloss over the top of the glass. */
+.group-key-display::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--glass-gloss);
+  pointer-events: none;
+}
+
+.group-key-padlock {
   width: 18px;
   height: 18px;
   flex: none;
 }
 
-.group-key-text {
+/* Loading (318:60): the Open padlock asset at 0.4, two static skeleton bars (no shimmer). */
+.group-key-bar[data-state="loading"] .group-key-padlock {
+  opacity: 0.4;
+}
+
+.group-key-skeleton {
   display: flex;
   flex-direction: column;
   gap: 4px;
+}
+
+.group-key-skeleton-bar {
+  display: block;
+  width: 96px;
+  height: 10px;
+  border-radius: var(--radius-2);
+  background: var(--glass-hi);
+}
+
+.group-key-skeleton-bar + .group-key-skeleton-bar {
+  width: 140px;
+  height: 8px;
+}
+
+.group-key-text {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  gap: 4px;
   min-width: 0;
+}
+
+/* Locked and Held open: name row 15 px directly above the second line (no gap). */
+.group-key-bar[data-state="locked"] .group-key-text,
+.group-key-bar[data-state="held-open"] .group-key-text {
+  gap: 0;
 }
 
 .group-key-title {
@@ -51,6 +124,16 @@
   color: var(--ink-on-glass);
 }
 
+/* Group_Name: one line with an ellipsis (Requirement 11.10). The DOM text and the bar's
+   accessible name keep the full name. */
+.group-key-name,
+.group-key-held-name {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .group-key-name {
   font: var(--type-key-title);
   letter-spacing: var(--type-key-title-tracking);
@@ -58,26 +141,32 @@
   color: var(--phosphor);
 }
 
+.group-key-held-name {
+  font: var(--type-key-status);
+  color: var(--ink-on-glass);
+}
+
+/* Words line of the Locked bar (Figma 270:371, 318:30): "Locked · WORD WORD WORD WORD", Plex Mono
+   Regular 11.5 / 15.525, --ink-on-glass. Wraps at word boundaries inside the 167 px column; the
+   box is 32 px high (two lines) in Figma, so the name sits at y 9.5 and the words at y 24.5 in the
+   66 px display. min-height, never height or overflow, so the words are never cut off. */
 .group-key-words {
-  display: flex;
-  gap: 4px;
+  display: block;
+  min-height: 32px;
+  white-space: normal;
+  overflow-wrap: break-word;
+  font: var(--type-key-status);
+  color: var(--ink-on-glass);
 }
 
-.group-key-word {
-  font: var(--type-fine-print-large);
-  letter-spacing: 0.5px;
-  text-transform: uppercase;
-  padding: 2px 4px;
-  border-radius: var(--radius-3);
-  color: var(--phosphor);
-  background: rgba(125, 255, 178, 0.08);
-}
-
+/* Mini key: radius 10, padding 0 16, at least 44 x 44 (Requirement 16.5). */
 .group-key-button {
   flex: none;
-  width: 56px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 16px;
   border: 0;
-  border-radius: var(--radius-8);
+  border-radius: var(--radius-10);
   cursor: pointer;
   color: var(--ink);
   font: var(--type-mini-key);
@@ -89,10 +178,27 @@
     var(--cap) 50%,
     var(--cap-lo)
   );
-  box-shadow: var(--shadow-keycap-lift);
+  box-shadow: var(--shadow-keycap-lift), var(--shadow-edge-light);
 }
 
 .group-key-button:focus-visible {
   outline: 2px solid var(--amber);
   outline-offset: 2px;
+}
+
+/* Loading: "Key" disabled at 0.55 (318:60). */
+.group-key-button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* Accessible description only. */
+.group-key-reason {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }

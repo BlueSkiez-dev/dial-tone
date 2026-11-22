@@ -2,7 +2,7 @@
 
 Figma file `VDyiOLNBAavxsBHP15j1Sj` ("Dial Tone"). Read through the Figma MCP (`get_metadata`, `get_design_context`, `download_assets`). This is the index for the Design QA task. Sizes are in px, from the Components page.
 
-Status values: **build** (in the ui-shell spec), **component only** (component built, never printed by the live app), **deferred** (not built in this spec).
+Status values: **build** (in the ui-shell spec unless a spec is named, for example "build (spec crypto)"), **component only** (component built, never printed by the live app), **Gallery only** (built and shown by a Gallery name, never mounted by the live app), **deferred** (not built yet).
 
 ## States page (`191:2`), 390 px wide
 
@@ -41,12 +41,13 @@ State 03 frame: 390 x 1302 (Page 390 x 1302.57). Device 370 x 1246.57 at (10, 16
 | Transmit key | `213:343` | 210 x 72 | Default `213:327`, Sending `213:334`, Disabled `213:342` | build |
 | SOS button | `213:377` | 78 x 95 (cap 78, label 11, gap 6) | Default `213:355`, Holding `213:366`, Disabled `213:376` | build |
 | Listen latch | `213:413` | 304 x 26 | Listening `213:388`, Off `213:396`, No mic `213:404`, Disabled `213:412` | build |
-| Slip | `213:481` | 280 wide (heights below) | Sent `213:428`, Heard `213:444`, Relayed `213:459`, SOS `213:480`, System notice `270:444`, Update ready `270:462`, Locked `270:477`, Locked no key `270:540` (named `Type=Type=Locked, no key`), Location `270:569`, I'm safe `270:589` | Sent, Heard, System notice, Update ready: build. Relayed, SOS: component only. Locked, Locked no key, Location, I'm safe: component only (see note) |
-| Sheet | `270:345` | 390 wide (heights below) | Onboarding 1 `270:41`, 2 `270:79`, 3 `270:127`, Microphone `270:155`, Key open `270:179`, Key create `270:205`, Key share `270:244`, Key join `270:269`, Key offer `270:302`, Install `270:344` | Onboarding 1-3, Microphone, Install: build. Key open to Key offer: **deferred** (crypto spec) |
-| Group key bar | `270:376` | Open 304 x 54, Locked 304 x 66.05 | Open `270:361`, Locked `270:375` | **deferred** |
+| Slip | `213:481` | 280 wide (heights below) | Sent `213:428`, Heard `213:444`, Relayed `213:459`, SOS `213:480`, System notice `270:444`, Update ready `270:462`, Locked `270:477`, Locked no key `270:540` (named `Type=Type=Locked, no key`), Location `270:569`, I'm safe `270:589` | Sent, Heard, System notice, Update ready: build. Locked, Locked no key: build (spec crypto), Gallery `locked-slip`, `locked-no-key-slip`. Relayed, SOS: component only. Location, I'm safe: component only (see note) |
+| Sheet | `270:345` | 390 wide (heights below) | Onboarding 1 `270:41`, 2 `270:79`, 3 `270:127`, Microphone `270:155`, Key open `270:179`, Key create `270:205`, Key share `270:244`, Key join `270:269`, Key offer `270:302`, Install `270:344` | Onboarding 1-3, Microphone, Install: build. Key open, Key create, Key share, Key join, Key offer: build (spec crypto), Gallery `key-open`, `key-create`, `key-share` (no Group code card), `key-join` (no "Scan code"), `key-offer` |
+| Group key bar | `270:376` | see "Group key bar and Mode switch" below | Open `270:361`, Loading `318:60`, Locked `270:375`, Locked with switch `318:21`, Held open `318:39` | build (spec crypto); `270:375` Gallery only |
+| Mode switch | `318:18` | 304 x 44 per variant | Mode=Locked, Disabled=No `318:2`; Mode=Open, Disabled=No `318:6`; Mode=Locked, Disabled=Yes `318:10`; Mode=Open, Disabled=Yes `318:14` | build (spec crypto) |
 | Quick keys | `270:389` | 304 x 40 | none | **deferred** |
 | Notice | `270:401` | 304 x 58 | Install `270:400` | build |
-| Check words | `270:413` | 346 x 36 | none | **deferred** |
+| Check words | `270:413` | 346 x 36 | none | build (spec crypto), Gallery `check-words` |
 | Group code card | `270:421` | 346 x 268 | none | **deferred** |
 | App icon | `270:433` | 92 x 92, radius 24 | none | build (PNG files in `public/art/`) |
 
@@ -54,7 +55,54 @@ Slip heights: Sent 113.15, Heard 156.65, Relayed 169.30, SOS 177.65, System noti
 
 Sheet heights: Onboarding 1 484, Onboarding 2 479, Onboarding 3 471, Microphone 361, Key open 308, Key create 294, Key share 594, Key join 263, Key offer 344, Install 421.
 
-Note: the Slip variants Relayed, SOS, Locked, Locked no key, Location and I'm safe are built as components (so the gallery can show State 08), but the live app never prints them in this spec.
+Note: the Slip variants Relayed, SOS, Location and I'm safe are built as components (so the gallery can show State 08), but the live app never prints them. Locked (`270:477`) and Locked no key (`270:540`) are printed by the live app since the crypto spec.
+
+## Group key bar and Mode switch (crypto spec)
+
+Read with `get_metadata` on `270:376`, `318:18`, `318:21`, `318:39`, `318:60`, `318:2` and `270:375`, and `get_design_context` on `318:39`, `318:60`, `318:6` and `318:10`. The slot height is the 22 px label row plus the bar height (crypto Requirement 11.1).
+
+| State | Node id | Size | Parts | Slot height | Status | Gallery name |
+|---|---|---|---|---|---|---|
+| Open | `270:361` | 304 x 54 | display + "Key" mini key | 76 | build (spec crypto) | `group-bar-open` |
+| Loading | `318:60` | 304 x 54 | display `318:61` 239.40 x 54 (icon `318:62` 18 x 18 at (14, 18); skeleton `318:65` with `318:73` 96 x 10 and `318:74` 140 x 8, `--glass-hi`, radius 2, gap 4); "Key" `318:71` 54.60 x 54 at opacity 0.55; gap 10 | 76 | build (spec crypto) | `group-bar-loading` |
+| Locked with switch | `318:21` | 304 x 118 | Key row `318:34` 304 x 66 (display `318:22` 225 x 66, "Share" `318:32` 69 x 66, gap 10); Mode switch instance `318:35` 304 x 44 at y 74 | 140 | build (spec crypto); the live Locked bar | `group-bar-locked-switch` |
+| Held open | `318:39` | 304 x 118 | Key row `318:52` 304 x 66 (display `318:40` 225 x 66 with "Open channel" `318:46` and the group name `318:48`; "Share" `318:50` 69 x 66); Mode switch instance `318:53` 304 x 44 at y 74 | 140 | build (spec crypto) | `group-bar-held-open` |
+| Locked | `270:375` | 304 x 66.05 | display `270:363` 224.62 x 66.05, "Share" `270:373` 69.38 x 66.05; no switch | not mounted | **Gallery only** (the live app uses `318:21`) | `group-bar-locked` |
+
+Bar heights (the Size column above, without the 22 px label row): Loading 54, Open 54, Locked with switch 118, Held open 118, Locked without switch 66.05 (Gallery only, `showSwitch: false`). These are the values of the crypto design's Source_Map table, taken from Figma `get_metadata`. They were not re-read from Figma when this table was updated (task 8.4); Design QA (crypto task 10.1) confirms them against the built screens.
+
+Gallery names for every node of crypto Requirement 18.1, as spelled in `src/ui/model/gallery.ts`:
+
+| Node | Node id | Size | Status | Gallery name |
+|---|---|---|---|---|
+| Key open sheet | `270:179` | 390 x 308 | build (spec crypto) | `key-open` |
+| Key create sheet | `270:205` | 390 x 294 | build (spec crypto) | `key-create` |
+| Key share sheet | `270:244` | 390 x 594 | build (spec crypto) | `key-share` |
+| Key join sheet | `270:269` | 390 x 263 | build (spec crypto) | `key-join` |
+| Key offer sheet | `270:302` | 390 x 344 | build (spec crypto) | `key-offer` |
+| Group key bar, Open | `270:361` | 304 x 54 | build (spec crypto) | `group-bar-open` |
+| Group key bar, Loading | `318:60` | 304 x 54 | build (spec crypto) | `group-bar-loading` |
+| Group key bar, Locked with switch | `318:21` | 304 x 118 | build (spec crypto) | `group-bar-locked-switch` |
+| Group key bar, Held open | `318:39` | 304 x 118 | build (spec crypto) | `group-bar-held-open` |
+| Group key bar, Locked | `270:375` | 304 x 66.05 | **Gallery only** (the live app uses `318:21`) | `group-bar-locked` |
+| Mode switch variants | `318:2`, `318:6`, `318:10`, `318:14` (set `318:18`) | 304 x 44 each | build (spec crypto) | `mode-switch-locked`, `mode-switch-open`, `mode-switch-locked-disabled`, `mode-switch-open-disabled` |
+| Locked slip | `270:477` | 280 x 173.30 | build (spec crypto) | `locked-slip` |
+| Locked no key slip | `270:540` | 280 x 220.99 | build (spec crypto) | `locked-no-key-slip` |
+| Check words | `270:413` | 346 x 36 | build (spec crypto) | `check-words` |
+| New screens 07 to 13 | `249:2` to `255:2` | see "New screens page" | build (spec crypto) | `group-screen-07` to `group-screen-13` |
+
+Still deferred: Group code card `270:421` and New screen 14 `256:2`.
+
+| Mode switch variant | Node id | Size | Details | Status | Gallery name |
+|---|---|---|---|---|---|
+| Mode=Locked, Disabled=No | `318:2` | 304 x 44 | label `318:3` at (4, 13.5); track `318:4` 56 x 28 at (244, 8), radius 14; thumb `318:5` 24 x 24 at (30, 2), radius 12 | build (spec crypto) | `mode-switch-locked` |
+| Mode=Open, Disabled=No | `318:6` | 304 x 44 | thumb at (2, 2) | build (spec crypto) | `mode-switch-open` |
+| Mode=Locked, Disabled=Yes | `318:10` | 304 x 44 | as `318:2`, opacity 0.55 | build (spec crypto) | `mode-switch-locked-disabled` |
+| Mode=Open, Disabled=Yes | `318:14` | 304 x 44 | as `318:6`, opacity 0.55 | build (spec crypto) | `mode-switch-open-disabled` |
+
+Mode switch style: row padding 0 4, label Barlow Condensed Bold 14 / normal, tracking 1.96, upper case, `--ink`. Track: `--plate-lo` to `--plate`, drop shadow `0 1px 0 rgba(255,255,255,.75)`, inset `0 2px 5px rgba(0,0,0,.3)` (the Channel switch track). Thumb: `--cap-hi`, `--cap` at 60%, `--cap-lo`; shadows `0 1px 1px rgba(0,0,0,.28), 0 5px 9px -3px rgba(0,0,0,.32)` and inset `0 1px 0 #fff, 0 -2px 0 rgba(0,0,0,.08)` (the Channel switch thumb, which in the build has no -3px spread).
+
+Check words `270:413`: 346 x 36, four chips 26 high at y 10 (sample widths 74, 83, 56 and 74, 6 px apart), text 13 high at (10, 7). Gallery `check-words`.
 
 ## Reserved slots on the State 03 faceplate
 
@@ -62,7 +110,7 @@ The faceplate keeps three slots whose content is deferred. The layout must reser
 
 | Slot | Node id | Height | Detail |
 |---|---|---|---|
-| Group key bar | `273:129` "Group key" | 76 | Label row 22 + Key bar `273:133` 54 (Key display `273:134` 54, Key button `273:146` 54). Top 625.68. Fixed Open state in this spec is not built: reserve the slot. |
+| Group key bar | `273:129` "Group key" | 76 | Label row 22 + Key bar `273:133` 54 (Key display `273:134` 54, Key button `273:146` 54). Top 625.68. Filled by the crypto spec in every power state: 76 for Open and Loading, 140 for Locked with switch and Held open (see "Group key bar and Mode switch"). |
 | Quick keys | `273:188` "Quick messages" | 40 | Quick key / I'm safe `273:189` 40, Quick key / Location `273:193` 40. |
 | SOS | `273:208` "SOS" (inside Actions `273:218`) | 95 | Button 78 + label 11 + gap 6 (grid rows 78 + 11, gap 6). The Actions row `273:198` is 95 high. |
 
@@ -109,7 +157,13 @@ Caption-to-well gap: 30 - 22 = **8 px**, the Message grid gap. Build: `.part-wel
 | 04 First power-on notice | `246:2` | `first-power` | build |
 | 05 Microphone denied | `247:2` | `mic-denied` | build |
 | 06 Microphone reset | `248:2` | `mic-reset` | build |
-| 07 to 13 Group key, locked messages | `249:2` to `255:2` | not built | **deferred** (crypto spec) |
+| 07 Group key, open channel (Key open sheet) | `249:2`, sheet `249:247` (390 x 308 at y 536.10) | `group-screen-07` | build (spec crypto) |
+| 08 Group key, name the group (Key create sheet) | `250:2`, sheet `250:247` (390 x 294 at y 550.10) | `group-screen-08` | build (spec crypto) |
+| 09 Group key, share (Key share sheet) | `251:2`, sheet `251:247` (390 x 594 at y 250.10) | `group-screen-09` | build (spec crypto); Group code card left out (QR exception) |
+| 10 Group key, join (Key join sheet) | `252:2`, sheet `252:247` (390 x 263 at y 580.85) | `group-screen-10` | build (spec crypto); built without "Scan code" |
+| 11 Group key, key offered (Key offer sheet) | `253:2`, sheet `253:247` (390 x 344 at y 500.10) | `group-screen-11` | build (spec crypto) |
+| 12 Locked messages in the group | `254:2` (390 x 1539.21) | `group-screen-12` | build (spec crypto) |
+| 13 Locked message without a key | `255:2` (390 x 1608.26) | `group-screen-13` | build (spec crypto) |
 | 14 I'm safe and Location | `256:2` | not built | **deferred** (quick keys) |
 | 15 Install sheet | `257:2` | `install-sheet` | build |
 | 16 Install notice | `258:2` | `install-notice` | build |
@@ -117,12 +171,11 @@ Caption-to-well gap: 30 - 22 = **8 px**, the Message grid gap. Build: `.part-wel
 
 ## Deferred items
 
-- Sheet variants Key open, Key create, Key share, Key join, Key offer (`270:179`, `270:205`, `270:244`, `270:269`, `270:302`)
-- Group key bar (`270:376`)
 - Quick keys (`270:389`)
-- Check words (`270:413`)
 - Group code card (`270:421`)
-- New screens 07 to 14 (`249:2` to `256:2`)
+- New screen 14, I'm safe and Location (`256:2`)
+
+Built since the crypto spec, no longer deferred: the Key sheets (`270:179`, `270:205`, `270:244`, `270:269`, `270:302`), the Group key bar (`270:376`, with `318:60`, `318:21`, `318:39` and the Gallery-only `270:375`), the Mode switch (`318:18`), Check words (`270:413`), and New screens 07 to 13 (`249:2` to `255:2`).
 
 ## Downloaded assets (`public/art/`)
 
@@ -132,7 +185,7 @@ Saved once from asset URLs (State 03 `get_design_context`, `download_assets` on 
 |---|---|---|
 | `signal-line.svg` | State 03 "Signal line" `273:11` | Raised signal line. |
 | `signal-line-vias.svg` | State 03 "Signal line vias" `273:12` | Vias. |
-| `icon-padlock-open.svg` | Group key bar icon (18 x 18, stroke `#8E938E`) | For the deferred key bar. |
+| `icon-padlock-open.svg` | Group key bar icon (18 x 18, stroke `#8E938E`) | Group key bar Open and Held open. |
 | `icon-check.svg` | Quick key "I'm safe" icon (14 x 14, stroke `#1F2124`) | For the deferred quick keys. |
 | `icon-pin.svg` | Quick key "Location" icon (14 x 14, stroke `#1F2124`) | For the deferred quick keys. |
 | `sos-ring.svg` | SOS collar ring (78 x 78) | Progress ring base. |

@@ -1,5 +1,20 @@
+import { copy } from "../copy";
+import { type GroupView, sendModeOf } from "../model/group-model";
 import type { TransmitState } from "../model/status";
 import "../styles/transmit-key.css";
+
+/**
+ * Accessible name of the Transmit key from the Send_Mode (crypto Requirements 11.5, 11.6):
+ * the full Group_Name while Locked, "Transmit, open channel" while Open, and undefined
+ * while the Key_Store load is pending, so the name says neither "locked" nor "open channel".
+ */
+export function transmitName(view: GroupView): string | undefined {
+  if (view.load === "pending") return undefined;
+  const group = view.group;
+  return sendModeOf(view) === "locked" && group !== null
+    ? copy.group.transmit.locked(group.name)
+    : copy.group.transmit.open;
+}
 
 export interface TransmitKeyProps {
   state: TransmitState;
@@ -9,6 +24,12 @@ export interface TransmitKeyProps {
   progress?: number;
   /** Brief BUSY flash (from `busyUntil`), separate from Sending and Disabled. */
   flash?: boolean;
+  /**
+   * Accessible name (crypto Requirement 11.5): "Transmit, locked to <name>" or
+   * "Transmit, open channel". Omitted while the Key_Store load is pending (11.6), so the
+   * name is the visible label only. Kept while disabled or sending.
+   */
+  name?: string;
   onTap?: () => void;
 }
 
@@ -38,6 +59,7 @@ export function TransmitKey(props: TransmitKeyProps) {
       data-state={state}
       data-flash={flash ? "true" : undefined}
       disabled={disabled}
+      aria-label={props.name}
       aria-busy={sending ? "true" : undefined}
       onClick={() => {
         if (!disabled && !sending) props.onTap?.();

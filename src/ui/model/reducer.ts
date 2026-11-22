@@ -1,5 +1,6 @@
 import type { MicState, ProfileId } from "../../audio/index";
-import type { SavedState } from "./persist";
+import { type GroupView, INITIAL_GROUP_VIEW } from "./group-model";
+import { type SavedState, validGroupHint } from "./persist";
 import { pushSlip, type Slip } from "./tape";
 
 /** Self-test length (Figma State 02 note). */
@@ -22,7 +23,12 @@ export type SheetId =
   | "mic-denied"
   | "mic-reset"
   | "mic-error"
-  | "install";
+  | "install"
+  | "key-open"
+  | "key-create"
+  | "key-share"
+  | "key-join"
+  | "key-offer";
 
 export type Fault = "modem" | "no-audio" | "send-unavailable";
 
@@ -65,6 +71,8 @@ export interface UiState {
     readonly onboarded: boolean;
     readonly micWasGranted: boolean;
     readonly firstPowerShown: boolean;
+    /** Group_Hint: the Group_Name of the last group the Key_Store saved or loaded. Never key bytes. */
+    readonly groupHint: string | null;
     readonly rockerHint: boolean;
   };
   readonly install: {
@@ -74,6 +82,8 @@ export interface UiState {
   };
   readonly update: { readonly ready: boolean };
   readonly foreground: boolean;
+  /** What the group service published. Holds no key bytes and no CryptoKey. */
+  readonly group: GroupView;
 }
 
 export type StartFailCode =
@@ -93,10 +103,19 @@ export type UiEvent =
   | { type: "draft"; text: string }
   | { type: "transmit"; now: number }
   | { type: "tx-start"; now: number; airtimeMs: number }
-  | { type: "tx-end"; now: number; ok: boolean; slip: Slip | null }
+  /** `keepDraft`: a send that is not the draft (Key_Screech) leaves the draft as it was. */
+  | {
+      type: "tx-end";
+      now: number;
+      ok: boolean;
+      slip: Slip | null;
+      keepDraft?: boolean;
+    }
   | { type: "airtime"; wireLength: number; ms: number; channel: ProfileId }
   | { type: "carrier"; active: boolean; now: number }
   | { type: "slip"; slip: Slip; now: number }
+  /** A received frame that prints no slip yet (sealed TEXT, KEY_OFFER): starts the RD and CONNECT hold. */
+  | { type: "frame-heard"; now: number }
   /** Marks the slip with this id as passed on. An unknown id changes nothing. */
   | { type: "passed-on"; id: string }
   | { type: "tape-toggle" }
@@ -112,6 +131,10 @@ export type UiEvent =
   | { type: "update-ready"; now?: number }
   /** "Later": removes the Update ready slip and clears the flag. */
   | { type: "update-dismiss" }
+  /** Sets or clears the Group_Hint. A name that is not a Valid_Group_Name changes nothing. */
+  | { type: "group-hint"; name: string | null }
+  /** The group service published a new view. */
+  | { type: "group-view"; view: GroupView }
   | { type: "hydrate"; saved: SavedState };
 
 const FAULT_BY_CODE: Record<StartFailCode, Fault> = {
@@ -125,6 +148,7 @@ export function initialState(saved: SavedState | null): UiState {
     onboarded: false,
     micWasGranted: false,
     firstPowerShown: false,
+    groupHint: null,
   };
   return {
     power: "off",
@@ -150,6 +174,7 @@ export function initialState(saved: SavedState | null): UiState {
     install: { available: false, dismissed: false, standalone: false },
     update: { ready: false },
     foreground: true,
+    group: INITIAL_GROUP_VIEW,
   };
 }
 
@@ -272,6 +297,11 @@ function onboardingDone(s: UiState): UiState {
   };
 }
 
+/** Slip kinds that start the RD and CONNECT hold when they print: received messages, open or sealed. */
+function holdsConnect(kind: Slip["kind"]): boolean {
+  return kind === "heard" || kind === "locked" || kind === "locked-no-key";
+}
+
 /** Total and pure: every state and event pair returns a state. */
 export function reduce(s: UiState, e: UiEvent): UiState {
   switch (e.type) {
@@ -334,7 +364,7 @@ export function reduce(s: UiState, e: UiEvent): UiState {
       const tape = e.slip === null ? s.tape : pushSlip(s.tape, e.slip);
       if (e.ok) {
         if (!wasSending) return s;
-        return { ...s, tx, tape, draft: "" };
+        return { ...s, tx, tape, draft: e.keepDraft === true ? s.draft : "" };
       }
       return {
         ...s,
@@ -353,17 +383,24 @@ export function reduce(s: UiState, e: UiEvent): UiState {
       return carrierEvent(s, e.active, e.now);
     case "slip": {
       const tape = pushSlip(s.tape, e.slip);
-      if (e.slip.kind === "heard" && s.power === "on") {
+      if (holdsConnect(e.slip.kind) && s.power === "on") {
         return { ...s, tape, connectUntil: e.now + CONNECT_HOLD_MS };
       }
       return { ...s, tape };
     }
+    case "frame-heard":
+      if (s.power !== "on") return s;
+      return { ...s, connectUntil: e.now + CONNECT_HOLD_MS };
     case "passed-on": {
       if (!s.tape.some((x) => x.id === e.id)) return s;
       return {
         ...s,
         tape: s.tape.map((x) =>
-          x.id === e.id && (x.kind === "heard" || x.kind === "system")
+          x.id === e.id &&
+          (x.kind === "heard" ||
+            x.kind === "system" ||
+            x.kind === "locked" ||
+            x.kind === "locked-no-key")
             ? { ...x, passedOn: true as const }
             : x,
         ),
@@ -407,6 +444,14 @@ export function reduce(s: UiState, e: UiEvent): UiState {
         update: { ready: false },
         tape: s.tape.filter((x) => x.kind !== "update-ready"),
       };
+    case "group-hint": {
+      const name = e.name === null ? null : validGroupHint(e.name);
+      if (e.name !== null && name === null) return s;
+      if (name === s.flags.groupHint) return s;
+      return { ...s, flags: { ...s.flags, groupHint: name } };
+    }
+    case "group-view":
+      return e.view === s.group ? s : { ...s, group: e.view };
     case "hydrate":
       return {
         ...s,

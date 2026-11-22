@@ -2,7 +2,8 @@ import { expect, test } from "@playwright/test";
 import { openGallery } from "./helpers";
 
 // Sizes from docs/figma-source-map.md ("Reserved slots on the State 03 faceplate" and the
-// component table): group key bar 304 x 76, quick keys 304 x 40, SOS 78 x 95, Transmit 210 x 72.
+// component table): group key slot 304 x 76 (caption 22 + Open bar 54), quick keys 304 x 40,
+// SOS 78 x 95, Transmit 210 x 72.
 const SLOTS = {
   "group-key": { width: 304, height: 76 },
   "quick-keys": { width: 304, height: 40 },
@@ -24,12 +25,18 @@ async function box(page: import("@playwright/test").Page, selector: string) {
   return r;
 }
 
-test("live app: the three slots measure 0 x 0 and Transmit fills its row", async ({
+test("live app: the group key slot holds the Open bar, the other two measure 0 x 0 and Transmit fills its row", async ({
   page,
 }) => {
   await page.goto("/");
   await page.locator(".device").waitFor();
-  for (const name of Object.keys(SLOTS)) {
+  // crypto 11.1, ui-shell 15.2: mounted in every power state at the Source_Map height of the
+  // state shown. A fresh profile has no group: Open (or Loading), 22 + 54 = 76.
+  await page.locator('[data-slot="group-key"] .group-key-bar').waitFor();
+  const key = await box(page, '[data-slot="group-key"]');
+  expect(Math.abs(key.width - SLOTS["group-key"].width)).toBeLessThanOrEqual(TOL);
+  expect(Math.abs(key.height - SLOTS["group-key"].height)).toBeLessThanOrEqual(TOL);
+  for (const name of ["quick-keys", "sos"]) {
     const s = await page
       .locator(`[data-slot="${name}"]`)
       .evaluate((el) => {
@@ -67,12 +74,15 @@ test("live app: the three slots measure 0 x 0 and Transmit fills its row", async
   expect(
     Math.abs(tape.y - (tx.y + tx.height) - GAP_TRANSMIT_TO_TAPE),
   ).toBeLessThanOrEqual(TOL);
-  // The channel block ends one 20 px part gap above the message block (no extra gap for the group key slot).
+  // One 20 px part gap on each side of the mounted group key slot.
   const channel = await box(page, ".part-channel-block");
   const message = await box(page, ".message-block");
   expect(
-    Math.abs(message.y - (channel.y + channel.height) - 20),
+    Math.abs(key.y - (channel.y + channel.height) - 20),
   ).toBeLessThanOrEqual(TOL);
+  expect(Math.abs(message.y - (key.y + key.height) - 20)).toBeLessThanOrEqual(
+    TOL,
+  );
 });
 
 for (const state of ["sos-held", "sos-received"]) {

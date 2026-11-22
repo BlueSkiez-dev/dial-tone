@@ -11,6 +11,10 @@ export const CRC_LEN = 2;
 export const MAX_FRAMES = 16;
 export const MAX_HOP = 15;
 export const MAX_TTL = 15;
+/** Group_Key length in bytes (AES-128). */
+export const GROUP_KEY_LEN = 16;
+/** Longest Valid_Group_Name in UTF-8 bytes (design parameter). */
+export const GROUP_NAME_MAX = 32;
 
 /** Header bytes for a message with `total` frames: 10 for one frame, 11 for more (the extra byte is the multi-frame index byte). */
 export function headerLength(total: number): 10 | 11 {

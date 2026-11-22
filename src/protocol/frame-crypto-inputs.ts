@@ -22,8 +22,7 @@ function isIntInRange(n: unknown, min: number, max: number): n is number {
  * Excludes hop, ttl, index, encrypted flag, multi flag and body, so relays
  * can patch routing without breaking authentication.
  *
- * PROVISIONAL: this layout (including `total`) awaits confirmation by the
- * `crypto` spec. See design open item 1.
+ * This layout (including `total`) is confirmed by crypto Requirement 17.3.
  *
  * Errors, in order: BAD_ID_LENGTH, BAD_TYPE (outside 0..5),
  * BAD_FRAME_INDEX (total not an integer 1..16).

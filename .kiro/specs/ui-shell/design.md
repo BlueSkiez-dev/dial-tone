@@ -4,13 +4,15 @@
 
 The ui-shell is the installable app shell and the main device screen of Dial Tone. It scaffolds the project (Vite, TypeScript, Preact, `vite-plugin-pwa`), builds the device from the Figma file `VDyiOLNBAavxsBHP15j1Sj`, and wires it to `src/protocol` and `src/audio`. It covers plain, unencrypted text messages only. SOS, quick keys, the group key bar and everything cryptographic or relay-related come later. Until a feature is mounted its slot collapses to zero size, and when the feature lands the slot takes the height of its Figma frame (see "Visual fidelity").
 
+The `crypto` spec amends this design (its Requirement 20). The limit, the meter count and the airtime request follow the Send_Mode. A Locked send seals the body with `sealBody`. Encrypted TEXT frames print Locked slips. The live app mounts the `GroupKeyBar`. The one Key_Store record in IndexedDB is the only stored key. The passages below carry these changes. The `crypto` design holds the details.
+
 The device screen has these parts, each one Preact component in `src/ui/`: rocker power switch, status window (six LEDs and a result-code readout), scope (a live spectrogram on a canvas), channel switch (Room, Call, Quiet), message well with a 24-segment byte meter and real airtime, Transmit key, Listen latch, and the Tape of thermal slips with "See more". Around the device sit the sheets: onboarding, microphone denied or reset, and install. A state gallery at `?state=<name>` makes every state on the Figma States page reachable.
 
 Six decisions shape the design.
 
 1. **One pure model, thin components.** Everything that decides what the screen shows (byte meter, status window, reducer, tape, send path, receive path, persistence format) is a pure TypeScript module in `src/ui/model/` with no DOM and no Preact import. It runs in Node under Vitest with fast-check. Components only render model output and forward events.
 2. **The AudioTransport seam.** The UI talks to audio only through the `AudioTransport` interface from `src/audio`. `vite dev` uses a `FakeTransport` so the whole screen works without a microphone, a worklet or WASM. Real audio is verified on `npm run build` plus `npm run preview`, because the decode worker must be a classic worker and `vite dev` serves it differently (see `tech.md`).
-3. **The byte meter follows Figma exactly.** The limit is `plaintextCapacity({ encrypted: false, multi: false })` (128), never a literal. The lit segment count is `ceil(bytes * 24 / limit)` capped at 24 (State 03, 41 of 128 bytes, lights 8). Colour is positional: lit segments 1 to 19 use `--meter-ok`, lit segments 20 to 24 use `--meter-warn`, and over the limit all 24 use `--amber` with a glow. Never red.
+3. **The byte meter follows Figma exactly.** The limit is the Well_Limit, `plaintextCapacity({ encrypted, multi: false })` with `encrypted` true only while the `crypto` Send_Mode is Locked (128 open, 112 locked), never a literal. The lit segment count is `ceil(bytes * 24 / limit)` capped at 24 (State 03, 41 of 128 bytes, lights 8). Colour is positional: lit segments 1 to 19 use `--meter-ok`, lit segments 20 to 24 use `--meter-warn`, and over the limit all 24 use `--amber` with a glow. Never red.
 4. **Tokens only.** Colours, type and shadows come from `src/ui/styles/tokens.css`, whose names match the Figma variables (`design-system.md`). A test fails on any hex literal in `src/ui` except `#040504`.
 5. **Offline first.** Fonts and ggwave are bundled. The service worker precaches the app shell, the classic decode worker, the capture worklet and `vendor/ggwave.js`. Updates use `registerType: 'prompt'` and surface as a printed "Update ready" slip that never restarts the app by itself.
 6. **Audio-transport is finished here.** The browser glue, the Playwright fake-microphone test, the denied-microphone test, the offline test and the CPU measurement (audio-transport tasks 11 to 13) are delivered by this spec, together with four small amendments to the transport interface that the screen needs (see "Audio-transport amendments").
@@ -196,7 +198,7 @@ Each state frame holds `Page > Device > (Circuit board, Shell (frosted), Facepla
 | 16 Install notice | `258:2` | `install-notice` | yes |
 | 17 Update ready slip | `259:2` | `update-ready` | yes |
 
-The `Sheet` variants Key open to Key offer, `Group key bar`, `Quick keys`, `Check words` and `Group code card` are not built here. The `Slip` variants Relayed, SOS, Locked, Locked no key, Location and I'm safe are built as components (one component per Figma component) so that the gallery can show State 08, but the live app never prints them in this spec.
+The `Sheet` variants Key open to Key offer, `Group key bar`, `Quick keys`, `Check words` and `Group code card` are not built here. The `Slip` variants Relayed, SOS, Locked, Locked no key, Location and I'm safe are built as components (one component per Figma component) so that the gallery can show State 08, but the live app never prints them in this spec. The `crypto` spec later makes the live app print Locked and Locked no key slips and mount the `Group key bar` (requirements 15.3 and 15.4).
 
 ## Components and Interfaces
 
@@ -221,8 +223,8 @@ export interface MeterView {
 
 /** limit is plaintextCapacity for the current mode. Never a literal. */
 export function meterView(bytes: number, limit: number): MeterView;
-/** The one open-channel single-frame limit the well uses: plaintextCapacity({ encrypted: false, multi: false }). */
-export function wellLimit(): number;
+/** The Well_Limit: plaintextCapacity({ encrypted: mode === "locked", multi: false }). 128 open, 112 locked. */
+export function wellLimit(mode: SendMode = "open"): number;
 ```
 
 Rules (see the pseudocode below): `lit = min(24, ceil(bytes * 24 / limit))`, `lit = 0` at 0 bytes. Segment `i` (1-based) is `off` when `i > lit`. When `over`, every segment is `over`. Otherwise segment `i <= lit` is `ok` when `i <= 19` and `warn` when `i >= 20`. The `over` colour maps to `--amber` with the 4 px glow `0 0 4px` of `--amber` at 55%. `ok` maps to `--meter-ok`, `warn` to `--meter-warn`. Unlit segments are `rgba(0,0,0,.09)` (a token alias, see `tokens.css`). There is no red anywhere in this module.
@@ -235,15 +237,15 @@ Rules (see the pseudocode below): `lit = min(24, ceil(bytes * 24 / limit))`, `li
 export interface DraftView {
   readonly text: string;
   readonly bytes: number;             // utf8ByteLength(text), never text.length
-  readonly limit: number;             // wellLimit()
+  readonly limit: number;             // wellLimit(mode)
   readonly meter: MeterView;
   readonly status: "empty" | "ok" | "too-long";
-  readonly wireLength: number | null; // bytes + frameOverhead(1) for airtime, null when empty or too long
+  readonly wireLength: number | null; // bytes + frameOverhead(1), plus TAG_LEN when Locked, for airtime; null when empty or too long
 }
-export function draftView(text: string): DraftView;
+export function draftView(text: string, mode: SendMode = "open"): DraftView;
 ```
 
-`status` is `empty` at 0 bytes, `too-long` when `bytes > limit`, else `ok`. `wireLength` is the frame length used to ask the transport for airtime.
+`status` is `empty` at 0 bytes, `too-long` when `bytes > limit`, else `ok`. `wireLength` is the frame length used to ask the transport for airtime: `bytes + frameOverhead(1) + TAG_LEN` while the Send_Mode is Locked and `bytes + frameOverhead(1)` while it is Open, so 41 bytes asks for 69 Locked and 53 Open (requirement 5.2). The well shows "41 / 112 B" Locked and "41 / 128 B" Open (requirement 4.7). `SendMode` comes from the `crypto` group model (`sendModeOf`); the default argument keeps the open behaviour.
 
 ### model/status.ts
 
@@ -362,6 +364,8 @@ export function buildWire(text: string, rng?: Rng): Result<{ wire: Uint8Array; m
 
 Algorithm: encode the text to UTF-8; reject 0 bytes (`EMPTY`) and more than `wellLimit()` bytes (`TOO_LONG`) before any protocol call; `splitPayload(bytes, { encrypted: false, utf8Boundaries: true })`; require exactly one chunk; `newMessageId()`; `makeFrames({ type: 0, encrypted: false, hop: 0, ttl: SEND_TTL, messageId }, chunks)`; `encodeFrame(frames[0])`. The result length never exceeds `GGWAVE_MAX_PAYLOAD`.
 
+`buildWire` is the Open path. While the Send_Mode is Locked at the Transmit tap, the Controller uses `buildSealedWire` from `send-sealed.ts` (`crypto` design, "Send path") instead: it rejects `EMPTY` and `TOO_LONG` against `wellLimit("locked")` before any call to `splitPayload`, `newMessageId`, `sealBody`, `makeFrames` or `encodeFrame`, then builds one TEXT frame with the encrypted flag set, hop 0, TTL `SEND_TTL`, attempt 0 and the `sealBody` output (ciphertext then the TAG_LEN-byte tag) as body. The wire is `N + frameOverhead(1) + TAG_LEN` bytes, at most 140 (requirements 6.2, 6.3, 6.7). If `sealBody` returns an error, the build returns it, neither `encodeFrame` nor `send` runs, no unencrypted frame is built for that draft, the draft is kept, the Status_Window shows `ERROR` and the Tape prints a System notice slip with a plain reason (requirement 6.10).
+
 ### model/receive.ts
 
 **Purpose**: Turn a transport `frame` event into at most one slip, with a small dedupe set and multi-frame reassembly.
@@ -376,7 +380,7 @@ export const PARTIAL_MAX = 8;      // design parameter
 export function receiveFrame(rs: ReceiveState, ev: { frame: Frame; ownEcho: boolean; atMs: number }): { next: ReceiveState; slip: Slip | null };
 ```
 
-Rules: `ownEcho` gives no slip. A `frameKey` already in `seen` gives no slip. Type TEXT (0), unencrypted, single frame gives a `heard` slip with the text decoded as UTF-8 (the protocol checked the bytes at send, and `receive.ts` decodes with `fatal: false` and replaces bad sequences). A TEXT frame with `total > 1` is collected in `partial` and printed through `reassemble` when complete. Any other type, or `encrypted`, gives a `system` slip saying the message is of a kind this version cannot show. Rejected frames never reach this module.
+Rules: `ownEcho` gives no slip. A `frameKey` already in `seen` gives no slip. Type TEXT (0), unencrypted, single frame gives a `heard` slip with the text decoded as UTF-8 (the protocol checked the bytes at send, and `receive.ts` decodes with `fatal: false` and replaces bad sequences). A TEXT frame with `total > 1` is collected in `partial` and printed through `reassemble` when complete. Rejected frames never reach this module. For a `frame` event with `ownEcho` false and a Message_Key not in the Relay_State, the `crypto` classifier and commit (`classifyFrame`, `commitSealed`) decide the slip (requirement 7.5): an encrypted TEXT frame prints exactly one Locked_Slip or exactly one Locked_No_Key_Slip and no System notice slip; an encrypted frame of any other type prints the Unreadable_Notice; a KEY_OFFER prints only the System_Slips of `crypto` Requirements 5 and 7; an unencrypted frame of a type other than TEXT and KEY_OFFER prints a `system` slip saying the message is of a kind this version cannot show.
 
 ### model/tape.ts
 
@@ -396,6 +400,8 @@ export const TAPE_MAX = 50;   // design parameter, oldest dropped first
 export function pushSlip(tape: readonly Slip[], slip: Slip): readonly Slip[];
 export function visibleSlips(tape: readonly Slip[], expanded: boolean): { slips: readonly Slip[]; hidden: number };
 ```
+
+The `crypto` spec moves `locked` and `locked-no-key` from `GallerySlip` into `Slip`, adds an optional group name to `sent`, and adds the group key System_Slip notice keys (the `crypto` design lists the fields).
 
 The tape is stored oldest first and shown newest first. Collapsed shows the latest 3, expanded all, and the button reads "See more" or "Show less" (State 14). With 0 slips the Tape shows the Figma sentence that starts "No paper yet." (`copy.tape.empty`). With 3 or fewer slips no button is shown (open question 4).
 
@@ -436,7 +442,9 @@ export function serialize(s: SavedState): string;
 export function parseSaved(raw: string | null): SavedState | null;   // never throws, drops invalid entries
 ```
 
-Keys: `dialtone.v1.tape`, `.draft`, `.channel`, `.flags`. With `PERSIST_ENABLED = false` nothing is read or written for tape and draft, and the flags (onboarded, mic permission seen, first power-on shown) still persist because the app needs them to avoid repeating onboarding. `parseSaved` validates every field: unknown `kind` is dropped, `text` is a string capped at 1,024 characters, `bytes` is recomputed, the tape is cut to `TAPE_MAX`. A storage exception (private mode, quota) is swallowed and the app runs without persistence. `Uint8Array`s are never stored. Gallery state never reads or writes storage.
+Keys: `dialtone.v1.tape`, `.draft`, `.channel`, `.flags`. With `PERSIST_ENABLED = false` nothing is read or written for tape and draft, and the flags (onboarded, mic permission seen, first power-on shown) still persist because the app needs them to avoid repeating onboarding. `parseSaved` validates every field: unknown `kind` is dropped, `text` is a string capped at 1,024 characters, `bytes` is recomputed, the tape is cut to `TAPE_MAX`. A storage exception (private mode, quota) is swallowed and the app runs without persistence. `Uint8Array`s are never stored in localStorage, and localStorage never holds key bytes in any encoding (raw, hex, base64, base64url or a JSON array of numbers). The only stored key is the one Key_Store record of the `crypto` spec in the IndexedDB database `dialtone.v1`: the GROUP_KEY_LEN raw key bytes, the group name and the Mode_Switch position (requirement 16.5). The Gallery reads and writes neither localStorage nor the Key_Store, opens no IndexedDB database and calls no `newGroupKey` (requirement 14.6).
+
+Amended by `crypto` (requirements 16.1 and 16.3): the flags gain `groupHint`, written with the other flags whatever `PERSIST_ENABLED` is, and a stored hint that is not a Valid_Group_Name loads as no hint. `parseSaved` also accepts `locked` slips (text capped at 1,024 characters, `bytes` recomputed with `utf8ByteLength`, hop 0 to 15, a Valid_Group_Name, `passedOn`), `locked-no-key` slips (hop 0 to 15, `passedOn`), an optional Valid_Group_Name on `sent`, and the notice keys `key-offer`, `key-offer-bad`, `key-offer-same`, `joined`, `left`, `key-not-saved`, `key-may-be-cleared`, `key-gone` and `key-store-corrected`. A `locked` slip with a missing or invalid name, a `sent` slip with an invalid name, and any slip with an array-valued field are dropped. A loaded `locked-no-key` slip never has text. A `passedOn` other than `true` is removed without dropping the slip. Loading never throws for any stored value.
 
 ### model/update-guard.ts
 
@@ -500,8 +508,8 @@ Effects:
 - `power-tap` on `on`: `transport.stop()`.
 - `latch-tap`: `transport.setListening(!pressed)`.
 - `channel`: `transport.setProfile(id)`.
-- `transmit`: `buildWire`, then `transport.send(wire)`. On `ok` push a `sent` slip, clear the draft, and ask for airtime of the next draft.
-- Every draft change with a `wireLength` not yet in `airtimeByWire` for the current channel: one `transport.airtimeMs(wireLength)` call (answer comes back as an event and is cached in `airtimeByWire`). A length already cached is reused with no request.
+- `transmit`: `buildWire` while the Send_Mode is Open, `buildSealedWire` while it is Locked (read once at the tap), then `transport.send(wire)`. On `ok` push a `sent` slip, clear the draft, and ask for airtime of the next draft. A build error (`SEAL_FAILED`, `ID_FAILED`, `FRAME_FAILED`) shows `ERROR`, prints a System notice slip with a plain reason and keeps the draft (requirement 6.10). Transmit stays disabled until the Key_Store load at start-up has finished (requirement 6.1).
+- Every draft change or Send_Mode change with a `wireLength` not yet in `airtimeByWire` for the current channel: one `transport.airtimeMs(wireLength)` call (answer comes back as an event and is cached in `airtimeByWire`). A length already cached is reused with no request. A Send_Mode change counts as a change of frame length (requirements 5.5 to 5.7).
 - `send` returning `BUSY`: dispatch `send-busy` (Transmit key flash for `BUSY_FLASH_MS`), no `ERROR` readout, draft kept.
 - Transport events map to reducer events: `mic` to `mic`, `tx` to `tx-start` and `tx-end`, `carrier` to `carrier` (with the 2.5 s quiet rule below), `frame` through `receiveFrame` to `slip`, `foreground` to `foreground`, `airtime` to `airtime`.
 - A timer tick (every 250 ms while `connectUntil` or `carrier.shownUntil` is in the future) advances `now` so holds expire.
@@ -533,7 +541,7 @@ One file per Figma component in `src/ui/components/`, each with props that are p
 | `Scope` | `source`, `window`, `power`, `reducedMotion` | Canvas. See "Scope drawing". Draws the band lines while off. Its darker left gutter differs from Figma_Main and is intentionally left unchanged for now (requirement 21.23). |
 | `ChannelSwitch` | `value`, `disabled`, `onChange` | Grille ticks on the selected key only (see "Visual fidelity"). `role="radiogroup"`, arrow keys move it, thumb springs (not under reduced motion). While sending (`disabled` prop true) it uses `aria-disabled="true"` with the dimmed style, stays focusable (no `disabled` attribute, no `tabindex="-1"`), ignores pointer and keyboard changes, and its accessible name reads "Channel switch, Room, unavailable while sending" (current channel in place of Room). |
 | `MessageWell` | `DraftView`, `airtimeMs`, `disabled`, `onInput` | Textarea plus `ByteMeter`. |
-| `ByteMeter` | `MeterView` | 24 `<i>` segments with `data-color`. Count label "41 / 128 B", "Too long" when over. |
+| `ByteMeter` | `MeterView` | 24 `<i>` segments with `data-color`. Count label "41 / 128 B" while Open and "41 / 112 B" while Locked, "Too long" when over. |
 | `TransmitKey` | `state`, `airtimeMs`, `progress`, `onTap` | Strip fills for the airtime while sending. |
 | `ListenLatch` | `state`, `onTap` | Four states. |
 | `Tape`, `Slip` | `visibleSlips`, `expanded`, `onToggle` | Slip implements all ten Figma types. Torn bottom edge by CSS mask (10 px teeth, 5 px deep). System paper is `--paper-system` plus grain, with no stripe layer. The Update ready slip buttons are filled or raised (see "Update ready slip buttons"). |
@@ -541,11 +549,11 @@ One file per Figma component in `src/ui/components/`, each with props that are p
 | `Sheet` | `type`, `onPrimary`, `onSecondary` | Grip, two screws (13 px, rotated, slotted, from the `Chassis` screw part), kicker, title, body, two buttons. Focus trap, Escape closes, scrim at 45% with 3 px blur. |
 | `Notice` | `type`, `onKey` | Install plate with an amber LED. |
 | `AppIcon` | none | 92 px, radius 24. Also exported as PNG for the manifest. |
-| `SosButton`, `QuickKeys`, `GroupKeyBar` | gallery props | Built to the Figma variants. In the live app their slots stay empty. |
+| `SosButton`, `QuickKeys`, `GroupKeyBar` | gallery props | Built to the Figma variants. In the live app the SOS and quick keys slots stay empty. The `crypto` spec mounts `GroupKeyBar` in the live app in every power state (requirement 15.3). |
 | `CircuitBoard` | none | SVG drawn in code under the frosted shell. Its crop differs from Figma_Main and is intentionally left unchanged for now (requirement 21.23). |
 | `Device`, `App` | | Fluid layout (370 device and 340 faceplate at a 390 px viewport, see "Fluid layout") and the Sheet host. |
 
-**Reserved slots.** The live `Device` renders three containers with no content: the group key bar slot under the status window, the quick keys slot under the message well, and the SOS slot beside Listen. While empty they collapse to a computed 0 x 0 px with no margin, padding or layout gap, so each contributes 0 px of size and spacing, and the visible neighbours keep their Figma spacing (requirement 21.1). They are not hidden with `display: none`, so a later spec can mount into them. Mounting content sets a modifier class that restores the slot to the width and height of its Figma frame from `docs/figma-source-map.md` (21.3). The gallery mounts all three only for `sos-held` and `sos-received`. Details are in "Visual fidelity".
+**Reserved slots.** The live `Device` renders three containers with no content: the group key bar slot under the status window, the quick keys slot under the message well, and the SOS slot beside Listen. While empty they collapse to a computed 0 x 0 px with no margin, padding or layout gap, so each contributes 0 px of size and spacing, and the visible neighbours keep their Figma spacing (requirement 21.1). They are not hidden with `display: none`, so a later spec can mount into them. Mounting content sets a modifier class that restores the slot to the width and height of its Figma frame from `docs/figma-source-map.md` (21.3). The gallery mounts all three only for `sos-held` and `sos-received`. Amended by `crypto` (requirements 15.1 to 15.3): the live app mounts the `GroupKeyBar` in the group key slot in every power state, with the slot height that the Source_Map records for the Group_Key_Bar state shown (Open, Loading, Locked with switch or Held open), within 1 px. The quick keys and SOS slots stay collapsed to 0 x 0 px, so the Transmit key still fills its row (21.2). Details are in "Visual fidelity".
 
 **Pass it on.** State 06's Heard slip shows "Pass it on → hop N". Relay is a later spec, so the live app renders the Heard slip without that button, and the gallery fixture for `received` turns it on (`extras.passOn`). The model carries `hop` already.
 
@@ -588,7 +596,7 @@ Figma_Main (node `0:1`) is the source of truth. Every measurement is read throug
 | Empty (live app today) | computed 0 x 0 px, margin, padding and gap 0, so it adds 0 px of size and spacing | The SOS slot is collapsed, so the Transmit key fills 100% of its row (1 px tolerance). No fixed Transmit width remains. |
 | Mounted (gallery `sos-held`, `sos-received`, later specs) | Figma frame width and height from the Source_Map (1 px tolerance) | Returns to its Figma frame width (1 px tolerance) |
 
-The row uses flex, with Transmit as `flex: 1 1 auto` and the SOS slot sized only by its modifier class. The collapse is a size rule, not `display: none`.
+The row uses flex, with Transmit as `flex: 1 1 auto` and the SOS slot sized only by its modifier class. The collapse is a size rule, not `display: none`. Since the `crypto` spec, the group key slot is Mounted in the live app and the quick keys and SOS slots stay Empty (requirement 15).
 
 **Neighbour spacing (21.1, 21.24).** The vertical spacing between visible elements is carried by the visible elements themselves (a margin on the element below, valued from the Source_Map), never by a flex or grid `gap` on a container that holds a Reserved_Slot, because such a gap would add spacing around a collapsed slot. A collapsed slot therefore removes only itself, and the visible neighbours keep their Figma spacing. With the Reserved_Slots collapsed, the gap between the message well and the Transmit key is greater than 0 px and equals the Figma_Main gap (1 px tolerance), and the gap between the Transmit key and the Tape equals the Figma_Main gap (1 px tolerance). The well therefore does not end where Transmit starts. The Source_Map records both Figma gaps. The Source_Map gains the slot and Transmit widths if they are missing. Checked by `e2e/slots.spec.ts` through `getBoundingClientRect`.
 
@@ -716,7 +724,7 @@ docs/figma-source-map.md
   text?: string /* <= 1024 chars */, mode?: "room" | "call" | "quiet", airtimeMs?: number, hop?: number, noticeKey?: string }
 ```
 
-Validation: `kind` in the closed set, `id` a non-empty string, `at` a finite number, `text` a string for `sent` and `heard`, `hop` an integer 0 to 15, `mode` a profile id. Anything else drops that slip, not the whole tape.
+Validation: `kind` in the closed set, `id` a non-empty string, `at` a finite number, `text` a string for `sent` and `heard`, `hop` an integer 0 to 15, `mode` a profile id. Anything else drops that slip, not the whole tape. The `crypto` spec adds the kinds `locked` and `locked-no-key`, an optional group name on `sent`, and the load rules listed under `model/persist.ts` (requirement 16.3).
 
 ### Result of `buildWire`
 
@@ -761,16 +769,17 @@ function meterView(bytes: number, limit: number): MeterView {
 ### Draft view
 
 ```ts
-function draftView(text: string): DraftView {
+function draftView(text: string, mode: SendMode = "open"): DraftView {
   const bytes = utf8ByteLength(text);                       // bytes, not characters
-  const limit = plaintextCapacity({ encrypted: false, multi: false });
+  const limit = wellLimit(mode);                            // plaintextCapacity({ encrypted: mode === "locked", multi: false })
   const status = bytes === 0 ? "empty" : bytes > limit ? "too-long" : "ok";
+  const tag = mode === "locked" ? TAG_LEN : 0;
   return { text, bytes, limit, meter: meterView(bytes, limit), status,
-           wireLength: status === "ok" ? bytes + frameOverhead(1) : null };
+           wireLength: status === "ok" ? bytes + frameOverhead(1) + tag : null };
 }
 ```
 
-**Postconditions:** `limit` equals `plaintextCapacity({ encrypted: false, multi: false })` for every input. `status = too-long` if and only if `bytes > limit`. A text with multi-byte characters has `bytes > text.length`.
+**Postconditions:** `limit` equals `plaintextCapacity({ encrypted: mode === "locked", multi: false })` for every input. `status = too-long` if and only if `bytes > limit`. A text with multi-byte characters has `bytes > text.length`.
 
 ### Build wire
 
@@ -810,6 +819,8 @@ function receiveFrame(rs, { frame, ownEcho, atMs }) {
   return { next: withPartial(rs, seen, hex(h.messageId), group), slip: null };
 }
 ```
+
+This is the Open path. Since the `crypto` spec, the line for `h.type !== 0 || h.encrypted` applies only to an unencrypted frame of a type other than TEXT and KEY_OFFER. Encrypted frames and KEY_OFFER frames go through the `crypto` classifier and commit, as in requirement 7.5 and "model/receive.ts" above.
 
 **Postconditions:** at most one slip per call. The same `frameKey` never produces two slips. `ownEcho: true` never produces a slip and never changes `seen`. `partial` has at most `PARTIAL_MAX` messages, oldest dropped first. The function never throws.
 
@@ -888,6 +899,7 @@ if (built.ok) await transport.send(built.value.wire);
 | Empty or too long | Transmit disabled, so `send` is never called. `buildWire` still checks as a second guard. |
 | `send` returns `BUSY` | Transmit key flashes for `BUSY_FLASH_MS` (600 ms, design parameter), no `ERROR` readout, draft kept for retry |
 | `send` returns `MODEM_FAILED`, `NOT_RUNNING` | Readout `ERROR` for 3 s (design parameter) and a system slip. The draft is kept. |
+| `sealBody` returns an error while Locked (`SEAL_FAILED`), or the sealed build returns `ID_FAILED` or `FRAME_FAILED` | Readout `ERROR` and a System notice slip with a plain reason, as for a send error. `encodeFrame` and `send` are not called, no unencrypted frame is sent for that draft, and the draft is kept (requirement 6.10). |
 
 ### Persistence and storage
 
@@ -895,7 +907,7 @@ A read or write exception turns persistence off for the session. Invalid saved d
 
 ### Gallery
 
-An unknown `?state=` value is ignored and the live app loads. `sos-held` and `sos-received` work only through `?state=`.
+An unknown `?state=` value is ignored and the live app loads. `sos-held` and `sos-received` work only through `?state=`. A Gallery state reads and writes neither localStorage nor the Key_Store, opens no IndexedDB database, calls no `newGroupKey` and starts no audio (requirement 14.6).
 
 ## Correctness Properties
 
@@ -912,7 +924,7 @@ For every integer `bytes` from 0 up to 4 times the limit and every integer `limi
 **Validates: Requirements 4.1, 4.2, 4.3, 4.4, 4.5, 4.6**
 
 ### Property 2: Draft limit follows the protocol
-For every string (including multi-byte characters and emoji), `draftView(text).bytes = utf8ByteLength(text)`, `limit = plaintextCapacity({ encrypted: false, multi: false })`, and `status = too-long` if and only if `bytes > limit`. The limit is the same value `src/protocol` returns, whatever that value is (checked by spying on `plaintextCapacity`).
+For every string (including multi-byte characters and emoji) and each Send_Mode, `draftView(text, mode).bytes = utf8ByteLength(text)`, `limit = plaintextCapacity({ encrypted: mode === "locked", multi: false })`, and `status = too-long` if and only if `bytes > limit`. The mode-aware cases, including the airtime length, are tested by `crypto` Property 20. The limit is the same value `src/protocol` returns, whatever that value is (checked by spying on `plaintextCapacity`).
 **Validates: Requirements 4.1, 4.2, 5.3**
 
 ### Property 3: Send path
@@ -924,11 +936,11 @@ For every event sequence from `initialState`, `reduce` never throws and never mu
 **Validates: Requirements 8.1, 8.2, 10.4, 11.1**
 
 ### Property 5: Status window
-For every `UiState` and `now`, `statusView` returns exactly the LEDs and code in the table: none lit and `— — —` when off, all six and `ATZ` in self-test, SD only while sending, RD only during a connect hold, CD only while the carrier hold is active, AA exactly when the latch is pressed, the mic is `live` and the page is visible, OH if and only if the channel is `call` (when powered on). `transmitState` is `disabled` when off, when the draft is empty or too long, on a fault, and `sending` while `tx.phase = sending`. `listenState` is `disabled` when off and `no-mic` when the mic is denied, and a hidden page with a live mic and a pressed latch still gives `listening`. With the power off no LED is lit and OH is dark on every channel.
+For every `UiState` and `now`, `statusView` returns exactly the LEDs and code in the table: none lit and `— — —` when off, all six and `ATZ` in self-test, SD only while sending, RD only during a connect hold, CD only while the carrier hold is active, AA exactly when the latch is pressed, the mic is `live` and the page is visible, OH if and only if the channel is `call` (when powered on). `transmitState` is `disabled` when off, when the draft is empty or too long, on a fault, and while the Key_Store load at start-up has not finished (added by `crypto`), and `sending` while `tx.phase = sending`. `listenState` is `disabled` when off and `no-mic` when the mic is denied, and a hidden page with a live mic and a pressed latch still gives `listening`. With the power off no LED is lit and OH is dark on every channel.
 **Validates: Requirements 8.3, 8.5, 8.9, 6.1, 11.1, 11.3, 11.7**
 
 ### Property 6: Receive path
-For every sequence of frame events: an `ownEcho: true` event never produces a slip, a repeated `frameKey` never produces a second slip, each TEXT unencrypted single frame produces exactly one `heard` slip whose text equals the frame body decoded as UTF-8, a non-TEXT or encrypted frame produces a `system` slip, and multi-frame TEXT messages produce one slip, after the last missing frame arrives, in any arrival order. Independently, for every proper subset of the frames of a multi-frame message, no slip is produced.
+For every sequence of frame events: an `ownEcho: true` event never produces a slip, a repeated `frameKey` never produces a second slip, each TEXT unencrypted single frame produces exactly one `heard` slip whose text equals the frame body decoded as UTF-8, an unencrypted frame of a type other than TEXT and KEY_OFFER produces a `system` slip, an encrypted TEXT frame produces exactly one `locked` or `locked-no-key` slip and no `system` slip, an encrypted frame of another type produces the Unreadable_Notice, a KEY_OFFER produces only the `crypto` group key System_Slips (the encrypted and KEY_OFFER cases as amended by `crypto` Requirement 20.5), and multi-frame TEXT messages produce one slip, after the last missing frame arrives, in any arrival order. Independently, for every proper subset of the frames of a multi-frame message, no slip is produced.
 **Validates: Requirements 7.1, 7.2, 7.3, 7.5, 7.6, 7.13**
 
 ### Property 7: Tape
@@ -936,7 +948,7 @@ For every sequence of pushed slips, the tape holds at most `TAPE_MAX` slips with
 **Validates: Requirements 7.10, 7.11**
 
 ### Property 8: Persistence
-`parseSaved(serialize(s))` equals `s` for every valid `SavedState`. For every arbitrary string, `parseSaved` does not throw and returns `null` or a state whose tape has at most `TAPE_MAX` valid slips and whose text fields are within their caps. With `PERSIST_ENABLED = false` the storage writer is never called for tape or draft.
+`parseSaved(serialize(s))` equals `s` for every valid `SavedState`. For every arbitrary string, `parseSaved` does not throw and returns `null` or a state whose tape has at most `TAPE_MAX` valid slips and whose text fields are within their caps. With `PERSIST_ENABLED = false` the storage writer is never called for tape or draft. The group slips and the Group_Hint added by `crypto` are tested by `crypto` Property 24.
 **Validates: Requirements 16.1, 16.2, 16.3**
 
 ### Property 9: Scope mapping
@@ -968,7 +980,7 @@ The Contrast_Ratio between the system slip ink and `--paper-system` is at least 
 **Validates: Requirements 21.14, 21.15**
 
 ### Property 16: Slots and chassis geometry (DOM level)
-In the live app each Reserved_Slot measures 0 x 0 px and Transmit equals its row width within 1 px. The well-to-Transmit gap is greater than 0 px and equals the Source_Map gap within 1 px, and the Transmit-to-Tape gap equals the Source_Map gap within 1 px. In `sos-held` and `sos-received` each slot and Transmit match the Source_Map within 1 px. Chassis parts match their Source_Map positions and sizes within 1 px, the selected channel key alone has grille ticks, and the Sheet screw is 13 px. The Side_Rail matches the Source_Map rows taken from the Figma_Screenshot of `182:5` within 1 px, or, when the Source_Map marks those rows as removed, no Side_Rail, dimple or slot element exists.
+In the live app the quick keys and SOS Reserved_Slots measure 0 x 0 px, the group key Reserved_Slot has the Source_Map slot height of the Group_Key_Bar state shown within 1 px (amended by `crypto`), and Transmit equals its row width within 1 px. The well-to-Transmit gap is greater than 0 px and equals the Source_Map gap within 1 px, and the Transmit-to-Tape gap equals the Source_Map gap within 1 px. In `sos-held` and `sos-received` each slot and Transmit match the Source_Map within 1 px. Chassis parts match their Source_Map positions and sizes within 1 px, the selected channel key alone has grille ticks, and the Sheet screw is 13 px. The Side_Rail matches the Source_Map rows taken from the Figma_Screenshot of `182:5` within 1 px, or, when the Source_Map marks those rows as removed, no Side_Rail, dimple or slot element exists.
 **Validates: Requirements 21.1, 21.2, 21.3, 21.4, 21.7, 21.8, 21.10, 21.21, 21.24, 21.27, 15.1, 15.2**
 
 ### Property 17: Faceplate title contrast
@@ -1019,7 +1031,7 @@ A task compares each gallery state with its Figma screenshot (`get_screenshot`) 
 
 - No network call at runtime. The only network activity is the service worker's own update check. The offline-guard test scans `src/ui` for `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource`, `sendBeacon` and remote URLs in CSS.
 - Slip text comes from sound. It is untrusted. Components render it as text (Preact escapes it), never as HTML, and never use `innerHTML` or `dangerouslySetInnerHTML`. Control characters are stripped when a slip is created and the length is capped.
-- localStorage holds the tape and the draft in plain text on the device. There is no encryption and no group key in this spec, so nothing secret is stored. Figma has no "clear tape" control, so none is built (open question 6). The persistence constant turns it off.
+- localStorage holds the tape and the draft in plain text on the device. It never holds key bytes in any encoding. The group key of the `crypto` spec lives only in the one Key_Store record in IndexedDB (requirement 16.5). Figma has no "clear tape" control, so none is built (open question 6). The persistence constant turns it off.
 - The microphone is requested only from a tap, with echo cancellation, noise suppression and auto gain off. Audio is never stored.
 - The GitHub Pages workflow uses the minimum permissions (`contents: read`, `pages: write`, `id-token: write`) and pinned action versions.
 - Vite `base` and the manifest scope are `/dial-tone/`, so the service worker cannot control other paths of the `blueskiez-dev.github.io` origin.

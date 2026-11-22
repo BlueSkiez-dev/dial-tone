@@ -4,6 +4,8 @@ export {
   CRC_LEN,
   frameOverhead,
   GGWAVE_MAX_PAYLOAD,
+  GROUP_KEY_LEN,
+  GROUP_NAME_MAX,
   HEADER_LEN_MULTI,
   HEADER_LEN_SINGLE,
   headerLength,
@@ -18,8 +20,37 @@ export {
   VERSION,
   wireBodyCapacity,
 } from "./budget";
-export { decodeFrame, encodeFrame, frameKey, patchRouting } from "./frame";
+export type { CheckWordsErrorCode } from "./check-words";
+export { checkWords } from "./check-words";
+export {
+  decodeFrame,
+  encodeFrame,
+  frameKey,
+  messageKey,
+  patchRouting,
+} from "./frame";
 export { aadFor, ivFor } from "./frame-crypto-inputs";
+export type {
+  ImportErrorCode,
+  KeyRng,
+  NewGroupKeyErrorCode,
+  OpenErrorCode,
+  SealErrorCode,
+} from "./group-cipher";
+export {
+  importGroupKey,
+  newGroupKey,
+  openBody,
+  sealBody,
+} from "./group-cipher";
+export type { GroupNameReason, KeyOfferErrorCode } from "./key-offer";
+export {
+  groupNameFromText,
+  groupNameText,
+  keyOfferBody,
+  parseKeyOffer,
+  validGroupNameBytes,
+} from "./key-offer";
 export { newMessageId } from "./message-id";
 export type {
   RelayError,

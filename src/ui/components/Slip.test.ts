@@ -29,6 +29,182 @@ const heard = (id: string, text = "hi"): SlipModel => ({
   hop: 1,
 });
 
+const locked = (id: string, text = "Water at 5", hop = 1): SlipModel => ({
+  kind: "locked",
+  id,
+  at: 0,
+  text,
+  bytes: 10,
+  hop,
+  group: "Shelter B",
+});
+const noKey = (id: string, hop = 1): SlipModel => ({
+  kind: "locked-no-key",
+  id,
+  at: 0,
+  hop,
+});
+const ACTION = { kind: "action", hop: 2, disabled: false } as const;
+const FULL_NO_KEY =
+  "Locked with a group key you don’t have. You can still pass it on; only phones with the key can read it.";
+const SHORT_NO_KEY = ">Locked with a group key you don’t have.<";
+
+describe("Locked slips, Lock_Mark and Open_Mark (crypto 7.8)", () => {
+  it("Locked slip: the text, the hop text and the Lock_Mark with the group, no Open_Mark (10.2, 10.8)", () => {
+    const html = renderToString(
+      h(Slip, { slip: locked("l", "Road <9>", 2), groupHeld: true }),
+    );
+    expect(html).toContain('data-kind="locked"');
+    expect(html).toContain("Road &lt;9>");
+    expect(html).toContain("via 2 hops");
+    expect(html).toContain(">Locked · Shelter B<");
+    expect(html).toContain('data-bytes="10"');
+    expect(html).not.toContain(">Open<");
+    expect(html).not.toContain("aria-label=");
+  });
+
+  it("Locked slip: the relay line of a Heard_Slip (21.1)", () => {
+    const act = renderToString(h(Slip, { slip: locked("l"), relay: ACTION }));
+    expect(act).toContain("Pass it on → hop 2");
+    const end = renderToString(
+      h(Slip, {
+        slip: locked("l"),
+        relay: { kind: "reason", key: "no-hops" },
+      }),
+    );
+    expect(end).toContain("End of the line. This message has no hops left");
+    expect(end).not.toContain("<button");
+    const passed = renderToString(
+      h(Slip, { slip: locked("l"), relay: { kind: "passed" } }),
+    );
+    expect(passed).toContain("Passed on");
+  });
+
+  it("Locked no key: the name, the Locked meta, bars, no Lock_Mark group and no Open_Mark (10.3, 10.4)", () => {
+    const html = renderToString(
+      h(Slip, { slip: noKey("n", 3), groupHeld: true }),
+    );
+    expect(html).toMatch(
+      /<article class="slip" data-kind="locked-no-key" aria-label="Locked message"/,
+    );
+    expect(html).toContain(
+      '<span class="slip-meta-item" data-tone="hop">Locked<',
+    );
+    expect(html).toContain("via 3 hops");
+    expect(html).toContain('class="slip-redacted" aria-hidden="true"');
+    expect(html).not.toContain("Locked ·");
+    expect(html).not.toContain(">Open<");
+    expect(html).not.toContain("data-bytes");
+    expect(html).not.toContain('class="slip-text"');
+  });
+
+  it("Locked no key: the full Figma text if and only if the action shows (21.8)", () => {
+    const act = renderToString(h(Slip, { slip: noKey("n"), relay: ACTION }));
+    expect(act).toContain(FULL_NO_KEY);
+    expect(act).toContain("Pass it on → hop 2");
+    const off = renderToString(
+      h(Slip, {
+        slip: noKey("n"),
+        relay: { kind: "action", hop: 2, disabled: true },
+      }),
+    );
+    expect(off).toContain(FULL_NO_KEY);
+    const others = [
+      undefined,
+      { kind: "none" },
+      { kind: "passed" },
+      { kind: "reason", key: "no-hops" },
+      { kind: "reason", key: "hop-limit" },
+      { kind: "reason", key: "multi" },
+    ] as const;
+    for (const relay of others) {
+      const html = renderToString(h(Slip, { slip: noKey("n"), relay }));
+      expect(html).toContain(SHORT_NO_KEY);
+      expect(html).not.toContain("You can still pass it on");
+      expect(html).not.toContain("Pass it on →");
+    }
+    const reason = renderToString(
+      h(Slip, { slip: noKey("n"), relay: { kind: "reason", key: "no-hops" } }),
+    );
+    expect(reason).toContain("End of the line. This message has no hops left");
+  });
+
+  it("Sent slip: the Lock_Mark only when sealed (8.13, 8.17)", () => {
+    const sealed: SlipModel = {
+      kind: "sent",
+      id: "s",
+      at: 0,
+      text: "hello",
+      bytes: 5,
+      mode: "room",
+      airtimeMs: 1000,
+      group: "Shelter B",
+    };
+    const html = renderToString(h(Slip, { slip: sealed, groupHeld: true }));
+    expect(html).toContain(">Locked · Shelter B<");
+    expect(html).not.toContain(">Open<");
+    const open = renderToString(h(Slip, { slip: sent("o"), groupHeld: true }));
+    expect(open).not.toContain("Locked");
+    expect(open).not.toContain(">Open<");
+  });
+
+  it("Heard slip: the Open_Mark if and only if a group is held (10.8, 16.8)", () => {
+    const withGroup = renderToString(
+      h(Slip, { slip: heard("h"), groupHeld: true }),
+    );
+    expect(withGroup).toContain(
+      '<span class="slip-meta-item" data-tone="meta">Open</span>',
+    );
+    for (const groupHeld of [false, undefined]) {
+      expect(
+        renderToString(h(Slip, { slip: heard("h"), groupHeld })),
+      ).not.toContain(">Open<");
+    }
+    const system = renderToString(
+      h(Slip, {
+        slip: { kind: "system", id: "s", at: 0, noticeKey: "joined" },
+        groupHeld: true,
+      }),
+    );
+    expect(system).not.toContain(">Open<");
+  });
+
+  it("key-offer System slip: its reason line, never an action or Passed on (relay 4.14, 4.17)", () => {
+    const slip: SlipModel = {
+      kind: "system",
+      id: "k",
+      at: 0,
+      noticeKey: "key-offer",
+    };
+    const reason = renderToString(
+      h(Slip, { slip, relay: { kind: "reason", key: "key-offer" } }),
+    );
+    expect(reason).toContain(
+      "Group keys can’t be passed on. Join in the same room.",
+    );
+    for (const relay of [ACTION, { kind: "passed" } as const]) {
+      const html = renderToString(h(Slip, { slip, relay }));
+      expect(html).not.toContain("<button");
+      expect(html).not.toContain("Passed on");
+      expect(html).not.toContain("You can still pass it on");
+    }
+    // Other System slips keep no relay line.
+    const mic = renderToString(
+      h(Slip, {
+        slip: { kind: "system", id: "m", at: 0, noticeKey: "mic-again" },
+        relay: { kind: "reason", key: "key-offer" },
+      }),
+    );
+    expect(mic).not.toContain("Group keys can’t be passed on");
+  });
+
+  it("uses no --phosphor and no red in the slip files (10.9)", () => {
+    for (const f of ["Slip.tsx", "Slip.css", "slip-parts.tsx", "Tape.tsx"]) {
+      expect(read(f)).not.toMatch(/--phosphor|--sos|--print-sos/);
+    }
+  });
+});
+
 describe("Slip", () => {
   it("escapes markup in text and uses no innerHTML", () => {
     const evil = "<script>alert(1)</script> & more";
@@ -58,8 +234,8 @@ describe("Slip", () => {
       g("sos"),
       { kind: "system", id: "3", at: 0, noticeKey: "unsupported" },
       { kind: "update-ready", id: "4", at: 0 },
-      g("locked"),
-      g("locked-no-key"),
+      locked("5"),
+      noKey("6"),
       g("location"),
       g("safe"),
     ];

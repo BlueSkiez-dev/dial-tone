@@ -5,15 +5,31 @@
  */
 
 import type { ProfileId, TransportEvent } from "../audio";
-import { decodeFrame, frameKey, markSeen, relayWire } from "../protocol/index";
+import {
+  decodeFrame,
+  type Frame,
+  frameKey,
+  markSeen,
+  messageKey,
+  openBody,
+  parseKeyOffer,
+  relayWire,
+} from "../protocol/index";
 import { draftView } from "./model/draft";
+import {
+  createGroupService,
+  type GroupEffects,
+  type GroupService,
+  sendModeOf,
+} from "./model/group-model";
+import type { KeyStorePort } from "./model/key-store-port";
 import {
   createStore,
   type SavedState,
   type StorageLike,
   type Store,
 } from "./model/persist";
-import { EMPTY_RECEIVE, receiveFrame } from "./model/receive";
+import { classifyFrame, commitSealed, EMPTY_RECEIVE } from "./model/receive";
 import {
   initialState,
   reduce,
@@ -22,7 +38,8 @@ import {
   type UiEvent,
   type UiState,
 } from "./model/reducer";
-import { buildWire } from "./model/send";
+import { type BuiltWire, buildWire } from "./model/send";
+import { buildSealedWire, type SealedBuildError } from "./model/send-sealed";
 import { transmitState } from "./model/status";
 import type { Slip } from "./model/tape";
 import type { UiTransport } from "./transport-seam";
@@ -49,6 +66,16 @@ export interface ControllerDeps {
   readonly clock?: Clock;
   /** Haptic cue. Defaults to navigator.vibrate where it exists. */
   readonly vibrate?: ((pattern: number | number[]) => void) | null;
+  /**
+   * Key_Store of the group key: `createKeyStore()` in the live app. null or absent: no
+   * persistence, the start-up load finishes at once with no group.
+   */
+  readonly keyStore?: KeyStorePort | null;
+  /**
+   * Opens a Sealed_Frame body. Defaults to `openBody`. Tests inject one to control the
+   * order in which opens complete (crypto design, Property 16).
+   */
+  readonly open?: typeof openBody;
 }
 
 export interface Controller {
@@ -64,7 +91,41 @@ export interface Controller {
   tapeToggle(): void;
   legendToggle(): void;
   sheetOpen(sheet: SheetId): void;
+  /**
+   * Closes the open Sheet. A key Sheet routes first: `key-offer` ignores the offer,
+   * `key-create` cancels the create, `key-share` takes "Stay" while a leave confirm or
+   * failure shows (crypto Requirements 1.11, 16.7).
+   */
   sheetClose(): void;
+  /** `sheetClose()` only when `sheet` is the open Sheet, so a late close never hits another. */
+  sheetCloseIf(sheet: SheetId): void;
+  /** "Create key"; `confirmed` is the second tap of the replace notice. */
+  createGroup(typedName: string, confirmed: boolean): void;
+  /** Back on the Key_Create_Sheet. */
+  cancelCreate(): void;
+  /** "Join group" on the Key_Offer_Sheet. */
+  joinGroup(): void;
+  /** "Ignore" on the Key_Offer_Sheet. */
+  ignoreOffer(): void;
+  /** Mode_Switch activation: true is Locked. */
+  setSendLocked(locked: boolean): void;
+  /** "Play key screech" on the Key_Share_Sheet. */
+  playScreech(): void;
+  /** "Leave this group": shows the Leave_Confirm. */
+  askLeave(): void;
+  /** "Stay" on the Leave_Confirm. */
+  stayInGroup(): void;
+  /** "Leave group" on the Leave_Confirm. */
+  leaveGroup(): void;
+  /**
+   * "Listen for key" on the Key_Join_Sheet: while the power is on and the microphone is
+   * `live`, presses the Listen latch, calls `setListening(true)` exactly once (also when
+   * listening is already on) and closes the Key_Join_Sheet (crypto Requirement 6.7).
+   * Does nothing otherwise; the Sheet shows the power or microphone reason (6.8, 6.9).
+   */
+  listenForKey(): void;
+  /** Resolves when the group service has no operation or reconcile left. For tests. */
+  groupSettled(): Promise<void>;
   onboardingNext(): void;
   onboardingSkip(): void;
   onboardingDone(): void;
@@ -110,6 +171,7 @@ function savedOf(s: UiState): SavedState {
       onboarded: s.flags.onboarded,
       micWasGranted: s.flags.micWasGranted,
       firstPowerShown: s.flags.firstPowerShown,
+      groupHint: s.flags.groupHint,
     },
   };
 }
@@ -192,7 +254,8 @@ export function createController(deps: ControllerDeps): Controller {
       next.channel === lastSaved.channel &&
       next.flags.onboarded === lastSaved.flags.onboarded &&
       next.flags.micWasGranted === lastSaved.flags.micWasGranted &&
-      next.flags.firstPowerShown === lastSaved.flags.firstPowerShown
+      next.flags.firstPowerShown === lastSaved.flags.firstPowerShown &&
+      next.flags.groupHint === lastSaved.flags.groupHint
     ) {
       return;
     }
@@ -210,20 +273,63 @@ export function createController(deps: ControllerDeps): Controller {
     }
   }
 
-  function dispatch(e: UiEvent): void {
+  /**
+   * offerSheetSync (crypto design, Requirement 5.3): a Pending_Offer with its check words
+   * opens the Key_Offer_Sheet as soon as no other Sheet is open. Applied inside every
+   * state change, so a waiting offer opens in the render that closes the other Sheet.
+   */
+  function withOfferSheet(s: UiState): UiState {
+    const offer = s.group.offer;
+    if (offer === null || offer.checkWords === null || s.sheet !== null) {
+      return s;
+    }
+    return reduce(s, { type: "sheet-open", sheet: "key-offer" });
+  }
+
+  /** Applies one event. False when nothing changed. */
+  function apply(e: UiEvent): boolean {
     const next = reduce(state, e);
-    if (next === state) return;
-    state = next;
+    if (next === state) return false;
+    state =
+      next.sheet !== state.sheet || next.group !== state.group
+        ? withOfferSheet(next)
+        : next;
     pruneHeld();
     persist();
+    return true;
+  }
+
+  function dispatch(e: UiEvent): void {
+    if (!apply(e)) return;
     notify();
     scheduleTick();
   }
 
-  /** One airtime request per distinct wire length per channel, the first time only. */
-  function syncAirtime(): void {
+  let notifyQueued = false;
+  /**
+   * Group service effects arrive as short synchronous runs (hint, sheet, view, slip).
+   * Their state applies at once; listeners hear once, after the run, so the Group_Key_Bar,
+   * a Sheet it closes and the Send_Mode values change in the same render
+   * (crypto Requirements 11.7, 14.25).
+   */
+  function dispatchGroup(e: UiEvent): void {
+    if (!apply(e)) return;
+    scheduleTick();
+    if (notifyQueued) return;
+    notifyQueued = true;
+    queueMicrotask(() => {
+      notifyQueued = false;
+      notify();
+    });
+  }
+
+  /**
+   * One airtime request per distinct wire length per channel, the first time only. The
+   * length follows the Send_Mode (crypto Requirement 20.4), so a mode change asks once.
+   */
+  function syncAirtime(send: (e: UiEvent) => void = dispatch): void {
     if (state.power !== "on") return;
-    const len = draftView(state.draft).wireLength;
+    const len = draftView(state.draft, sendModeOf(state.group)).wireLength;
     if (len === null) return;
     if (state.airtimeByWire[len] !== undefined) return;
     const key = `${state.channel}:${len}`;
@@ -231,7 +337,7 @@ export function createController(deps: ControllerDeps): Controller {
     airtimeAsked.add(key);
     const hit = transport.airtimeMs(len);
     if (hit !== null) {
-      dispatch({
+      send({
         type: "airtime",
         wireLength: len,
         ms: hit,
@@ -240,9 +346,154 @@ export function createController(deps: ControllerDeps): Controller {
     }
   }
 
+  /**
+   * A `locked` or `locked-no-key` slip gets no haptic here: its frame got the one cue at
+   * arrival (crypto design, "The frame-heard hold").
+   */
   function onSlip(slip: Slip): void {
     dispatch({ type: "slip", slip, now: clock.now() });
     if (slip.kind === "heard") cue(VIBRATE_HEARD);
+  }
+
+  /** What a receive job prints, read when its turn comes. */
+  type Print = () => { slip: Slip | null; holdsWire: boolean };
+
+  /** One received frame. Its work started at arrival; it prints after every earlier job. */
+  interface Job {
+    settled: boolean;
+    readonly print: Print;
+    /** The heard wire, kept as Held_Wire when the printed slip can be passed on. */
+    readonly wire: Uint8Array | null;
+  }
+
+  /** Receive jobs in arrival order, oldest first. */
+  const jobs: Job[] = [];
+  let disposed = false;
+
+  /** Prints every settled job at the head of the queue, in arrival order. */
+  function drain(): void {
+    for (;;) {
+      const job = jobs[0];
+      if (job === undefined || !job.settled) return;
+      jobs.shift();
+      let out: ReturnType<Print>;
+      try {
+        out = job.print();
+      } catch {
+        continue; // a failed job prints nothing and never blocks later ones
+      }
+      if (out.slip === null) continue;
+      // Kept before the dispatch so the first render already finds the wire.
+      // Hearing a frame never sends anything.
+      if (out.holdsWire && job.wire !== null) held.set(out.slip.id, job.wire);
+      onSlip(out.slip);
+    }
+  }
+
+  /**
+   * Adds a job (crypto design, "Controller frame branch"). `work` is already running;
+   * null means the job is ready now. A job whose queue is empty prints at once, so an
+   * open Heard slip still prints in the same call as its frame. A rejected `work` settles
+   * the job like a finished one.
+   */
+  function enqueue(
+    work: Promise<unknown> | null,
+    print: Print,
+    wire: Uint8Array | null,
+  ): void {
+    if (disposed) return;
+    const job: Job = { settled: work === null, print, wire };
+    jobs.push(job);
+    if (work !== null) {
+      const done = (): void => {
+        job.settled = true;
+        if (!disposed) drain();
+      };
+      work.then(done, done);
+    }
+    drain();
+  }
+
+  function enqueueNotice(slip: Slip): void {
+    enqueue(null, () => ({ slip, holdsWire: false }), null);
+  }
+
+  const open = deps.open ?? openBody;
+
+  /**
+   * A sealed TEXT frame: the receive cues at arrival, then the open with the key of the
+   * Active_Group held now (crypto Requirements 10.1, 10.14). The commit runs in arrival
+   * order, so `receive` is threaded through the commits one at a time.
+   */
+  function onSealed(frame: Frame, wire: Uint8Array): void {
+    dispatch({ type: "frame-heard", now: clock.now() });
+    cue(VIBRATE_HEARD);
+    const g = groups.active();
+    let opened: Uint8Array | null = null;
+    const work =
+      g === null
+        ? null // no Active_Group: no open (crypto 10.11)
+        : (async () => {
+            const r = await open(g.key, frame);
+            opened = r.ok ? r.value : null;
+          })();
+    enqueue(
+      work,
+      () => {
+        const c = commitSealed(receive, {
+          frame,
+          opened,
+          group: g?.name ?? null,
+          atMs: clock.now(),
+        });
+        receive = c.next;
+        return { slip: c.slip, holdsWire: c.holdsWire };
+      },
+      wire,
+    );
+  }
+
+  /**
+   * A KEY_OFFER that `classifyFrame` passed (not an echo, a new Message_Key): one haptic
+   * and the RD and CONNECT hold at arrival, whatever the offer rules decide (crypto 16.1,
+   * 16.2). Its System slips carry no key byte and never hold a wire (crypto 5.4, 5.6).
+   */
+  function onKeyOffer(frame: Frame): void {
+    cue(VIBRATE_HEARD);
+    dispatch({ type: "frame-heard", now: clock.now() });
+    const h = frame.header;
+    const id = messageKey(h.messageId, h.index);
+    const at = clock.now();
+    const parsed = parseKeyOffer(frame);
+    if (!parsed.ok) {
+      // No offer change, no Sheet (crypto 5.6).
+      enqueueNotice({ kind: "system", id, at, noticeKey: "key-offer-bad" });
+      return;
+    }
+    const outcome = groups.hearOffer(parsed.value);
+    if (outcome.slip === "key-offer") {
+      enqueueNotice({
+        kind: "system",
+        id,
+        at,
+        noticeKey: "key-offer",
+        // relayView gives the `key-offer` reason and never an action (relay 4.14).
+        relay: { hop: h.hop, ttl: h.ttl, multi: false, keyOffer: true },
+      });
+    } else if (outcome.slip === "key-offer-same") {
+      const name = groups.active()?.name;
+      enqueueNotice(
+        name === undefined
+          ? { kind: "system", id, at, noticeKey: "key-offer-same" }
+          : {
+              kind: "system",
+              id,
+              at,
+              noticeKey: "key-offer-same",
+              detail: name,
+            },
+      );
+    }
   }
 
   function onTransportEvent(ev: TransportEvent): void {
@@ -279,19 +530,31 @@ export function createController(deps: ControllerDeps): Controller {
         dispatch({ type: "carrier", active: ev.active, now: clock.now() });
         return;
       case "frame": {
-        const r = receiveFrame(receive, {
+        // Sync: echo, dedupe and markSeen happen before any open starts (crypto 10.10).
+        const r = classifyFrame(receive, {
           frame: ev.frame,
           ownEcho: ev.ownEcho,
           atMs: clock.now(),
         });
         receive = r.next;
-        if (r.slip !== null) {
-          // Kept before the dispatch so the first render already finds the wire.
-          // Hearing a frame never sends anything.
-          if (r.holdsWire) held.set(r.slip.id, ev.wire);
-          onSlip(r.slip);
+        const a = r.action;
+        switch (a.kind) {
+          case "slip":
+            enqueue(
+              null,
+              () => ({ slip: a.slip, holdsWire: a.holdsWire }),
+              ev.wire,
+            );
+            return;
+          case "key-offer":
+            onKeyOffer(a.frame);
+            return;
+          case "sealed":
+            onSealed(a.frame, ev.wire);
+            return;
+          default:
+            return;
         }
-        return;
       }
       case "foreground":
         dispatch({ type: "foreground", visible: ev.visible });
@@ -354,14 +617,26 @@ export function createController(deps: ControllerDeps): Controller {
   function powerOff(): void {
     powerGen++;
     clearSelfTest();
-    sendInFlight = false;
+    setInFlight(false);
+    // crypto Requirement 5.8: the Pending_Offer goes, its Sheet closes; the group stays.
+    groups.powerOff();
     dispatch({ type: "power-tap", now: clock.now() });
     void transport.stop();
   }
 
   /**
-   * Shared send path for a new message and for a relay pass-on. `onOk` builds
-   * the slip printed on success (null prints none). Resolves to the outcome so
+   * A Transmit (build and send), a pass-on or a Key_Screech is in flight. The group
+   * service hears it as `txBusy`, which holds the Mode_Switch (crypto Requirement 11.14).
+   */
+  function setInFlight(busy: boolean): void {
+    sendInFlight = busy;
+    groups.setTxBusy(busy);
+  }
+
+  /**
+   * Shared send path for a new message, a relay pass-on and a Key_Screech. `onOk`
+   * builds the slip printed on success (null prints none). `keepDraft` leaves the draft
+   * as it was (Key_Screech, crypto Requirement 4.12). Resolves to the outcome so
    * callers can add their own follow-up.
    */
   async function sendWire(
@@ -370,8 +645,13 @@ export function createController(deps: ControllerDeps): Controller {
       airtimeMs: number,
       now: number,
     ) => Extract<Parameters<typeof dispatch>[0], { type: "tx-end" }>["slip"],
+    keepDraft = false,
   ): Promise<"ok" | "busy" | "failed"> {
-    sendInFlight = true;
+    // A Transmit holds the flag from the tap through its build; only an owner clears it.
+    const owner = !sendInFlight;
+    const gen = powerGen;
+    if (owner) setInFlight(true);
+    const end = keepDraft ? { keepDraft: true } : {};
     try {
       const r = await transport.send(wire);
       if (r.ok) {
@@ -388,6 +668,7 @@ export function createController(deps: ControllerDeps): Controller {
           now,
           ok: true,
           slip: onOk(r.value.airtimeMs, now),
+          ...end,
         });
         cue(VIBRATE_SENT);
         syncAirtime();
@@ -403,8 +684,35 @@ export function createController(deps: ControllerDeps): Controller {
       dispatch({ type: "tx-end", now: clock.now(), ok: false, slip: null });
       return "failed";
     } finally {
-      sendInFlight = false;
+      // A power-off already cleared the flag; a later power-on may own it now.
+      if (owner && gen === powerGen) setInFlight(false);
     }
+  }
+
+  /** Records a frame this phone sent, so its echo or a passed-on copy is a duplicate. */
+  function markSent(wire: Uint8Array): void {
+    const sent = decodeFrame(wire);
+    if (sent.ok) {
+      receive = {
+        ...receive,
+        seen: markSeen(receive.seen, frameKey(sent.value)),
+      };
+    }
+  }
+
+  /**
+   * The group service's send for a Key_Screech: the sending cues of a Transmit, no slip
+   * and the draft kept (crypto Requirements 4.7, 4.9, 4.12). The screech's own key is
+   * marked seen as a precaution.
+   */
+  async function sendScreech(
+    wire: Uint8Array,
+  ): Promise<"ok" | "busy" | "failed"> {
+    if (state.power !== "on" || state.fault !== null) return "failed";
+    if (sendInFlight || state.tx.phase === "sending") return "busy";
+    const outcome = await sendWire(wire, () => null, true);
+    if (outcome === "ok") markSent(wire);
+    return outcome;
   }
 
   function printRelayFailed(slipId: string): void {
@@ -421,33 +729,128 @@ export function createController(deps: ControllerDeps): Controller {
     });
   }
 
+  /**
+   * Sends a built draft. `group` is the Group_Name it was sealed under, read at the tap,
+   * so the Lock_Mark names it even when a leave finished meanwhile (crypto 8.13, 13.9).
+   */
   async function runSend(
-    wire: Uint8Array,
-    messageId: Uint8Array,
+    built: BuiltWire,
     text: string,
-    bytes: number,
     mode: ProfileId,
+    group: string | null,
   ): Promise<void> {
-    const outcome = await sendWire(wire, (airtimeMs, now) => ({
+    const outcome = await sendWire(built.wire, (airtimeMs, now) => ({
       kind: "sent",
-      id: hex(messageId),
+      id: hex(built.messageId),
       at: now,
       text,
-      bytes,
+      bytes: built.bytes,
       mode,
       airtimeMs,
+      ...(group === null ? {} : { group }),
     }));
     // Record the sent frame's Message_Key so a passed-on copy of this message,
     // whose bytes differ from the direct echo, is ignored as a duplicate (3.12).
-    if (outcome !== "ok") return;
-    const sent = decodeFrame(wire);
-    if (sent.ok) {
-      receive = {
-        ...receive,
-        seen: markSeen(receive.seen, frameKey(sent.value)),
-      };
+    if (outcome === "ok") markSent(built.wire);
+  }
+
+  let noticeSeq = 0;
+
+  /**
+   * A draft that could not be built: ERROR on the Status_Window, draft kept, no Sent
+   * slip. A sealed build that failed past the length checks also prints `send-failed`
+   * (crypto 8.14, 20.12; ui-shell 6.10). Nothing open is ever sent in its place.
+   */
+  function onBuildError(code: SealedBuildError, sealed: boolean): void {
+    const at = clock.now();
+    const notice = sealed && code !== "EMPTY" && code !== "TOO_LONG";
+    dispatch({
+      type: "tx-end",
+      now: at,
+      ok: false,
+      slip: notice
+        ? {
+            kind: "system",
+            id: `send-failed-${at}-${++noticeSeq}`,
+            at,
+            noticeKey: "send-failed",
+          }
+        : null,
+    });
+  }
+
+  type Built =
+    | { ok: true; value: BuiltWire }
+    | { ok: false; error: { code: SealedBuildError } };
+
+  async function buildSealed(
+    text: string,
+    key: CryptoKey | null,
+  ): Promise<Built> {
+    if (key === null) return { ok: false, error: { code: "SEAL_FAILED" } };
+    try {
+      return await buildSealedWire(text, key, receive.seen);
+    } catch {
+      return { ok: false, error: { code: "SEAL_FAILED" } };
     }
   }
+
+  /** Closes the open Sheet with no routing; the waiting offer opens through `apply`. */
+  function closeSheetNow(): void {
+    dispatch({ type: "sheet-close" });
+  }
+
+  /** Close routing of the key Sheets (crypto design "Sheets"; Requirements 1.11, 16.7). */
+  function routeClose(sheet: SheetId): void {
+    switch (sheet) {
+      case "key-offer":
+        groups.ignoreOffer();
+        break;
+      case "key-create":
+        groups.cancelCreate();
+        break;
+      case "key-share": {
+        const leave = state.group.share.leave;
+        // "Stay" closes the Sheet itself through the sheetClose effect.
+        if (leave === "confirm" || leave === "failed") groups.stayInGroup();
+        break;
+      }
+      default:
+        break;
+    }
+    if (state.sheet === sheet) closeSheetNow();
+  }
+
+  const groupEffects: GroupEffects = {
+    hintSet: (name) => dispatchGroup({ type: "group-hint", name }),
+    // Every group slip is quiet: no cue(). System slips set no CONNECT hold, so
+    // `key-store-corrected` changes no LED and no Status_Window (crypto 14.18).
+    slip: (slip) => dispatchGroup({ type: "slip", slip, now: clock.now() }),
+    sheetOpen: (sheet) => dispatchGroup({ type: "sheet-open", sheet }),
+    sheetClose: () => dispatchGroup({ type: "sheet-close" }),
+    sheetCloseIf: (sheet) => {
+      if (state.sheet === sheet) dispatchGroup({ type: "sheet-close" });
+    },
+    vibrate: (pattern) => cue(pattern),
+    listen: (on) => transport.setListening(on),
+    send: (wire) => sendScreech(wire),
+    view: (view) => {
+      dispatchGroup({ type: "group-view", view });
+      syncAirtime(dispatchGroup);
+    },
+  };
+
+  const groups: GroupService = createGroupService({
+    store: deps.keyStore ?? null,
+    timer: {
+      set: (fn, ms) => clock.set(fn, ms),
+      clear: (h) => clock.clear(h),
+    },
+    hint: state.flags.groupHint,
+    effects: groupEffects,
+    now: () => clock.now(),
+  });
+  void groups.start();
 
   return {
     getState: () => state,
@@ -487,21 +890,42 @@ export function createController(deps: ControllerDeps): Controller {
     },
 
     transmit() {
+      // transmitState is disabled while the Key_Store load is pending (crypto 11.6).
       if (sendInFlight || transmitState(state) !== "default") return;
+      // Read once, at the tap: length check, sealing and Sent slip (crypto 11.15).
+      const mode = sendModeOf(state.group);
+      const group = mode === "locked" ? groups.active() : null;
       const text = state.draft;
-      const built = buildWire(text);
-      if (!built.ok) {
-        dispatch({ type: "tx-end", now: clock.now(), ok: false, slip: null });
-        return;
-      }
-      dispatch({ type: "transmit", now: clock.now() });
-      void runSend(
-        built.value.wire,
-        built.value.messageId,
-        text,
-        built.value.bytes,
-        state.channel,
-      );
+      const gen = powerGen;
+      // Also blocks a second tap during the async build (crypto 8.16).
+      setInFlight(true);
+      void (async () => {
+        const built: Built =
+          mode === "locked"
+            ? await buildSealed(text, group?.key ?? null)
+            : buildWire(text);
+        if (gen !== powerGen) return; // powered off during the build: nothing is sent
+        if (!built.ok) {
+          // Keeps the draft, no Sent slip, never an open fallback (crypto 8.14).
+          onBuildError(built.error.code, mode === "locked");
+          return;
+        }
+        dispatch({ type: "transmit", now: clock.now() });
+        await runSend(built.value, text, state.channel, group?.name ?? null);
+      })()
+        .catch(() => {
+          if (gen === powerGen) {
+            dispatch({
+              type: "tx-end",
+              now: clock.now(),
+              ok: false,
+              slip: null,
+            });
+          }
+        })
+        .finally(() => {
+          if (gen === powerGen) setInFlight(false);
+        });
     },
 
     holdsWire: (slipId) => held.has(slipId),
@@ -517,9 +941,9 @@ export function createController(deps: ControllerDeps): Controller {
         return;
       const slip = state.tape.find((s) => s.id === slipId);
       if (slip === undefined) return;
-      if ((slip.kind === "heard" || slip.kind === "system") && slip.passedOn) {
-        return;
-      }
+      if ("passedOn" in slip && slip.passedOn === true) return;
+      // No cipher call: relayWire patches routing and the CRC of the heard wire, so a
+      // sealed body goes out byte for byte as it was heard (crypto 17.5).
       const wire = held.get(slipId);
       if (wire === undefined) return;
       const patched = relayWire(wire);
@@ -542,7 +966,40 @@ export function createController(deps: ControllerDeps): Controller {
     tapeToggle: () => dispatch({ type: "tape-toggle" }),
     legendToggle: () => dispatch({ type: "legend-toggle" }),
     sheetOpen: (sheet) => dispatch({ type: "sheet-open", sheet }),
-    sheetClose: () => dispatch({ type: "sheet-close" }),
+    sheetClose() {
+      if (state.sheet !== null) routeClose(state.sheet);
+    },
+    sheetCloseIf(sheet) {
+      if (state.sheet === sheet) routeClose(sheet);
+    },
+
+    createGroup: (typedName, confirmed) =>
+      void groups.create(typedName, confirmed),
+    cancelCreate: () => groups.cancelCreate(),
+    joinGroup: () => void groups.join(),
+    ignoreOffer: () => groups.ignoreOffer(),
+    setSendLocked: (locked) => void groups.setMode(locked),
+    playScreech() {
+      void groups.playScreech({
+        power: state.power === "on",
+        channel: state.channel,
+        inFlight: sendInFlight || state.tx.phase === "sending",
+        fault: state.fault !== null,
+      });
+    },
+    askLeave: () => groups.askLeave(),
+    stayInGroup: () => groups.stayInGroup(),
+    leaveGroup: () => void groups.leave(),
+    listenForKey() {
+      if (state.power !== "on" || state.mic !== "live") return;
+      // latch-tap toggles, so only a released latch is pressed; the transport call below
+      // is the single setListening of this tap.
+      if (!state.latchPressed) dispatch({ type: "latch-tap" });
+      transport.setListening(true);
+      if (state.sheet === "key-join") closeSheetNow();
+    },
+    groupSettled: () => groups.settled(),
+
     onboardingNext: () => dispatch({ type: "onboarding-next" }),
     onboardingSkip: () => dispatch({ type: "onboarding-skip" }),
     onboardingDone: () => dispatch({ type: "onboarding-done" }),
@@ -563,6 +1020,8 @@ export function createController(deps: ControllerDeps): Controller {
 
     dispose() {
       powerGen++;
+      disposed = true;
+      jobs.length = 0;
       clearSelfTest();
       if (tickTimer !== null) clock.clear(tickTimer);
       tickTimer = null;

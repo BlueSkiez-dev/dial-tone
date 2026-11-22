@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { crc16 } from "./crc16";
-import { decodeFrame, encodeFrame, frameKey, patchRouting } from "./frame";
+import {
+  decodeFrame,
+  encodeFrame,
+  frameKey,
+  messageKey,
+  patchRouting,
+} from "./frame";
 import type { Frame, FrameHeader, MessageType } from "./types";
 
 const ID = Uint8Array.from([1, 2, 3, 4, 5, 6, 7, 8]);
@@ -454,6 +460,17 @@ describe("aliasing and body handling", () => {
     );
     expect(frameKey(frame({ messageId: id, index: 12, total: 16 }))).toBe(
       "0aff000102030405:12",
+    );
+  });
+
+  it("messageKey gives the frameKey format without a frame", () => {
+    const id = Uint8Array.from([
+      0x0a, 0xff, 0x00, 0x01, 0x02, 0x03, 0x04, 0x05,
+    ]);
+    expect(messageKey(id, 0)).toBe("0aff000102030405:0");
+    expect(messageKey(id, 12)).toBe("0aff000102030405:12");
+    expect(messageKey(id, 3)).toBe(
+      frameKey(frame({ messageId: id, index: 3, total: 4 })),
     );
   });
 

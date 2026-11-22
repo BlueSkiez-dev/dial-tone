@@ -121,12 +121,19 @@ function importClosure(entry: string): string[] {
   return [...seen];
 }
 
-/** Every string in a copy object; functions are called with 1 and 2. */
+/**
+ * Every string in a copy object; functions are called with 1 and 2. A function
+ * that takes a word list (`copy.group.bar.checkWords`) is called with four words.
+ */
 function copyStrings(value: unknown): string[] {
   if (typeof value === "string") return [value];
   if (typeof value === "function") {
-    const fn = value as (n: number) => unknown;
-    return [...copyStrings(fn(1)), ...copyStrings(fn(2))];
+    const fn = value as (n: unknown) => unknown;
+    try {
+      return [...copyStrings(fn(1)), ...copyStrings(fn(2))];
+    } catch {
+      return copyStrings(fn(["one", "two", "three", "four"]));
+    }
   }
   if (value !== null && typeof value === "object") {
     return Object.values(value).flatMap(copyStrings);
@@ -153,7 +160,7 @@ describe("src/ui source scan (Property 10)", () => {
       "components/GroupKeyBar.css": 1,
       "components/Sheet.css": 1,
       "components/Slip.css": 2,
-      "styles/channel-switch.css": 8,
+      "styles/channel-switch.css": 3,
       "styles/device.css": 15,
       "styles/listen-latch.css": 5,
       "styles/transmit-key.css": 5,
@@ -197,8 +204,8 @@ describe("src/ui source scan (Property 10)", () => {
       "components/SosSlip.tsx",
     ]);
     // Glass only: the Status_Window readout, the Scope, the group key display
-    // and check-word chips. Sheet.css holds the onboarding art, which is drawn
-    // on a glass panel (.sheet-art).
+    // and check-word chips (CheckWords.css, crypto task 7.4). Sheet.css holds
+    // the onboarding art, which is drawn on a glass panel (.sheet-art).
     const PHOSPHOR_FILES = new Set([
       "styles/tokens.css",
       "components/StatusWindow.css",
@@ -208,6 +215,7 @@ describe("src/ui source scan (Property 10)", () => {
       "styles/scope.css",
       "components/GroupKeyBar.css",
       "components/GroupKeyBar.tsx",
+      "components/CheckWords.css",
       "components/Sheet.css",
     ]);
 
@@ -448,5 +456,189 @@ describe("src/ui source scan (Property 10)", () => {
         expect(s.code, s.name).not.toMatch(/fonts\.(googleapis|gstatic)/);
       }
     });
+  });
+});
+
+/**
+ * Crypto spec source scans (task 7.3).
+ *
+ * Comment policy, per rule:
+ * - Honesty strings (15.9) are checked against comment-stripped code, because the
+ *   requirement is about literals. Whitespace is collapsed so JSX text split over
+ *   lines still matches.
+ * - Network references (19.8) and `indexedDB` (19.9) are checked against the raw
+ *   file text, comments included: 19.8 says "anywhere in the file, comments
+ *   included", and 19.9 says "contains the identifier". Reword a comment rather
+ *   than add an exception.
+ *
+ * **Validates: Requirements 15.5, 15.6, 15.9, 19.8, 19.9** (crypto spec)
+ */
+describe("crypto source scan (crypto 15.9, 19.8, 19.9)", () => {
+  const raw = (path: string) => readFileSync(path, "utf8");
+  const squash = (text: string) => text.replace(/\s+/g, " ");
+
+  /** Verbatim from Requirements 15.1, 15.3 and 15.7. */
+  const HONESTY: [string, string][] = [
+    [
+      "15.1",
+      "Anyone who hears the key screech can join this group, including from a recording. Play it only where everyone who can hear it should be in the group.",
+    ],
+    ["15.3", "Anyone who can open this phone can read the group key."],
+    [
+      "15.7",
+      "Locked messages hide what you write. People nearby can still hear that a message was sent.",
+    ],
+  ];
+
+  /** The Group_Key_Copy: `copy.group`, the slip marks and the KEY_OFFER reason. */
+  const groupCopy = [
+    ...copyStrings(copy.group),
+    ...copyStrings(copy.slip.lockedLabel),
+    copy.slip.lockedNoKey,
+    copy.slip.lockedNoKeyShort,
+    copy.slip.lockedMeta,
+    copy.slip.openMark,
+    copy.slip.lockedName,
+    copy.relay.endKeyOffer,
+  ];
+
+  /** Requirement 15.5 words and 15.6 phrases, compared case-insensitively. */
+  const BANNED = [
+    "military",
+    "bank-grade",
+    "unbreakable",
+    "unhackable",
+    "100%",
+    "completely secure",
+    "radio",
+    "walkie",
+    "internet call",
+    "in the background",
+    "always listening",
+    "keeps listening",
+    "while closed",
+    "while the app is closed",
+    "while the screen is off",
+  ];
+
+  /**
+   * Requirement 19.8. `fetch` is matched as an identifier, not as a quoted word, so
+   * the Word_List entry "fetch" is data; `x["fetch"]` is still caught.
+   */
+  const NETWORK: [RegExp, string][] = [
+    [/https?:\/\//i, "http:// or https:// text"],
+    [/(?<!["'`])\bfetch\b(?!["'`])|\[\s*["'`]fetch["'`]\s*\]/, "fetch"],
+    [/\bXMLHttpRequest\b/, "XMLHttpRequest"],
+    [/\bWebSocket\b/, "WebSocket"],
+    [/\bEventSource\b/, "EventSource"],
+    [/\bsendBeacon\b/, "sendBeacon"],
+  ];
+
+  /** Group files that exist now; a missing one means a rename the scan must follow. */
+  const FIXED_GROUP_FILES = [
+    join(protocolDir, "group-cipher.ts"),
+    join(protocolDir, "check-words.ts"),
+    join(protocolDir, "key-offer.ts"),
+    join(protocolDir, "word-list.ts"),
+    join(uiDir, "key-store.ts"),
+    join(uiDir, "controller.ts"),
+    join(uiDir, "model", "group-model.ts"),
+    join(uiDir, "model", "key-store-port.ts"),
+    join(uiDir, "model", "fake-key-store.ts"),
+    join(uiDir, "model", "offers.ts"),
+    join(uiDir, "model", "send-sealed.ts"),
+  ];
+  /** Crypto components (tasks 7.4 to 7.8), picked up by name once they exist. */
+  const GROUP_COMPONENT =
+    /^components\/(CheckWords|ModeSwitch|GroupKeyBar|KeySheet)[\w/.-]*\.(tsx?|css)$/;
+
+  it("keeps the 15.1, 15.3 and 15.7 strings in copy.ts", () => {
+    const copySource = squash(raw(join(uiDir, "copy.ts")));
+    const all = copyStrings(copy);
+    for (const [req, text] of HONESTY) {
+      expect(all, `copy is missing the Requirement ${req} string`).toContain(
+        text,
+      );
+      expect(copySource.includes(text), `copy.ts literal for ${req}`).toBe(
+        true,
+      );
+    }
+  });
+
+  it("has the 15.1, 15.3 and 15.7 strings as literals only in copy.ts", () => {
+    const pieces = HONESTY.flatMap(([req, text]) => [
+      [req, text],
+      // Each sentence too, so a string split at a sentence is still caught.
+      ...text
+        .split(/(?<=\.) /)
+        .filter((s) => s !== text)
+        .map((s) => [req, s]),
+    ]);
+    expect(uiCode.length).toBeGreaterThan(40);
+    for (const s of uiCode) {
+      if (s.name === "copy.ts") continue;
+      const code = squash(s.code);
+      for (const [req, text] of pieces) {
+        expect(
+          code.includes(text as string),
+          `${s.name} hard-codes Requirement ${req}: "${text}"`,
+        ).toBe(false);
+      }
+    }
+  });
+
+  it("builds the group bar's accessible name only in copy.ts", () => {
+    for (const s of uiCode) {
+      if (s.name === "copy.ts") continue;
+      const code = squash(s.code);
+      expect(code, `${s.name} builds the bar name`).not.toMatch(
+        /bar\.group\s*\}\s*,|["'`]Group key, /,
+      );
+    }
+  });
+
+  it("has none of the banned words or phrases in the group copy", () => {
+    expect(groupCopy.length).toBeGreaterThan(60);
+    for (const [, text] of HONESTY) expect(groupCopy).toContain(text);
+    for (const text of groupCopy) {
+      const lower = text.toLowerCase();
+      for (const word of BANNED) {
+        expect(lower.includes(word), `"${text}" contains "${word}"`).toBe(
+          false,
+        );
+      }
+    }
+  });
+
+  it("names indexedDB only in key-store.ts among non-test files under src", () => {
+    const keyStore = join(uiDir, "key-store.ts");
+    expect(raw(keyStore)).toMatch(/\bindexedDB\b/);
+    const files = listFiles(srcDir, [".ts", ".tsx", ".js", ".mjs"]).filter(
+      (p) => !/\.test\.ts$/.test(p),
+    );
+    expect(files.length).toBeGreaterThan(100);
+    for (const path of files) {
+      if (path === keyStore) continue;
+      const name = relative(srcDir, path).split("\\").join("/");
+      expect(raw(path), `${name} names indexedDB`).not.toMatch(/\bindexedDB\b/);
+    }
+  });
+
+  it("has no network reference or URL text in the group files, comments included", () => {
+    for (const path of FIXED_GROUP_FILES) {
+      expect(existsSync(path), path).toBe(true);
+    }
+    const components = ui
+      .filter((s) => GROUP_COMPONENT.test(s.name))
+      .map((s) => s.path);
+    // GroupKeyBar exists already; the other components join as they land.
+    expect(components.some((p) => /GroupKeyBar\.tsx$/.test(p))).toBe(true);
+    for (const path of [...FIXED_GROUP_FILES, ...components]) {
+      const name = relative(srcDir, path).split("\\").join("/");
+      const text = raw(path);
+      for (const [re, label] of NETWORK) {
+        expect(re.test(text), `${name} contains ${label}`).toBe(false);
+      }
+    }
   });
 });

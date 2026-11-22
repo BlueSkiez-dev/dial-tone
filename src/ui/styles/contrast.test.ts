@@ -228,3 +228,151 @@ describe("System_Slip markup", () => {
     );
   });
 });
+
+/**
+ * Requirement 16.9: Group key contrast pairs (crypto design.md "Contrast pairs"). Every row of the
+ * table, every background end, in both modes, at least 4.5:1. Labels of disabled controls are
+ * excluded, as WCAG 1.4.3 does.
+ */
+const GROUP_KEY_PAIRS = [
+  {
+    text: "Bar title",
+    fg: "--ink-on-glass-strong",
+    bgs: ["--glass", "--glass-hi"],
+  },
+  {
+    text: "Bar status, held group name, Locked words line",
+    fg: "--ink-on-glass",
+    bgs: ["--glass", "--glass-hi"],
+  },
+  {
+    text: "Locked group name",
+    fg: "--phosphor",
+    bgs: ["--glass", "--glass-hi"],
+  },
+  {
+    text: "Key and Share labels",
+    fg: "--ink",
+    bgs: ["--cap-hi", "--cap-lo"],
+  },
+  {
+    text: "Mode_Switch label, failure text",
+    fg: "--ink",
+    bgs: ["--plate-hi", "--plate"],
+  },
+  {
+    text: "Sheet title, strong lines",
+    fg: "--ink",
+    bgs: ["--plate-hi", "--plate"],
+  },
+  {
+    text: "Sheet body, kicker, fine print, disabled reasons",
+    fg: "--ink-2",
+    bgs: ["--plate-hi", "--plate"],
+  },
+  {
+    text: "Secondary button labels",
+    fg: "--ink",
+    bgs: ["--cap-hi", "--cap-lo"],
+  },
+  {
+    text: "Primary button labels",
+    fg: "--ink-on-key",
+    bgs: ["--key-top", "--key-bottom"],
+  },
+  { text: "Group name field text", fg: "--ink", bgs: ["--well"] },
+  {
+    text: "Check words in the Sheets",
+    fg: "--phosphor",
+    bgs: ["--glass", "--glass-hi"],
+  },
+  {
+    text: "Locked_Slip and Sent text",
+    fg: "--print",
+    bgs: ["--paper"],
+  },
+  {
+    text: "Lock_Mark, Open_Mark, Locked meta",
+    fg: "--print-meta",
+    bgs: ["--paper"],
+  },
+  { text: "Hop text", fg: "--print-hop", bgs: ["--paper"] },
+  {
+    text: "System_Slips",
+    fg: "--print-system",
+    bgs: ["--paper-system"],
+  },
+] as const;
+
+describe("Group key contrast pairs (16.9)", () => {
+  for (const [mode, get] of Object.entries(modes)) {
+    for (const p of GROUP_KEY_PAIRS) {
+      for (const bg of p.bgs) {
+        it(`${mode}: ${p.text}: ${p.fg} on ${bg} is at least 4.5:1`, () => {
+          const ratio = contrastRatio(colour(get, p.fg), colour(get, bg));
+          expect(ratio).toBeGreaterThanOrEqual(4.5);
+        });
+      }
+    }
+  }
+
+  it("the Sheet panel is still the --plate-hi to --plate gradient with --ink text", () => {
+    const sheet = ruleOf(read("src/ui/components/Sheet.css"), "\\.sheet");
+    expect(sheet).toMatch(/var\(--plate-hi\)/);
+    expect(sheet).toMatch(/var\(--plate\)/);
+    expect(sheet).toMatch(/color: var\(--ink\);/);
+  });
+
+  it(".sheet-body and .sheet-kicker still use --ink-2", () => {
+    const sheetCss = read("src/ui/components/Sheet.css");
+    expect(ruleOf(sheetCss, "\\.sheet-body")).toMatch(/color: var\(--ink-2\)/);
+    expect(ruleOf(sheetCss, "\\.sheet-kicker")).toMatch(
+      /color: var\(--ink-2\)/,
+    );
+  });
+
+  it("the group components still use the Tokens the pairs name", () => {
+    const comp = (f: string) => read(`src/ui/components/${f}`);
+    const uses = (src: string, sel: string, prop: string, tok: string) =>
+      expect(ruleOf(src, sel)).toMatch(new RegExp(`${prop}: var\\(${tok}\\)`));
+    const bar = comp("GroupKeyBar.css");
+    uses(bar, "\\.group-key-title", "color", "--ink-on-glass-strong");
+    uses(bar, "\\.group-key-status", "color", "--ink-on-glass");
+    uses(bar, "\\.group-key-name", "color", "--phosphor");
+    uses(bar, "\\.group-key-words", "color", "--ink-on-glass");
+    expect(bar).toMatch(
+      /\.group-key-held-name\s*\{[^}]*color: var\(--ink-on-glass\)/,
+    );
+    uses(bar, "\\.group-key-button", "color", "--ink");
+    expect(ruleOf(bar, "\\.group-key-display")).toMatch(
+      /var\(--glass-hi\),\s*var\(--glass\)/,
+    );
+    expect(ruleOf(bar, "\\.group-key-button")).toMatch(
+      /var\(--cap-hi\),\s*var\(--cap\) 50%,\s*var\(--cap-lo\)/,
+    );
+    uses(comp("CheckWords.css"), "\\.check-word", "color", "--phosphor");
+    const mode = comp("ModeSwitch.css");
+    uses(mode, "\\.mode-switch-label", "color", "--ink");
+    uses(mode, "\\.mode-switch-failure", "color", "--ink");
+    const keys = comp("KeySheets.css");
+    uses(keys, "\\.key-sheet-reason", "color", "--ink-2");
+    uses(keys, "\\.key-sheet-field", "background", "--well");
+    uses(keys, "\\.key-sheet-field", "color", "--ink");
+    uses(comp("CheckWords.css"), "\\.check-word", "background", "--glass");
+    const sheet = comp("Sheet.css");
+    expect(ruleOf(sheet, "\\.sheet-button-secondary")).toMatch(
+      /var\(--cap-hi\), var\(--cap-lo\)/,
+    );
+    expect(ruleOf(sheet, "\\.sheet-button-primary")).toMatch(
+      /var\(--key-top\), var\(--key-bottom\)/,
+    );
+    const slip = comp("Slip.css");
+    uses(slip, "\\.slip-meta-item", "color", "--print-meta");
+    uses(
+      slip,
+      '\\.slip-meta-item\\[data-tone="hop"\\]',
+      "color",
+      "--print-hop",
+    );
+  });
+});

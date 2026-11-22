@@ -2,6 +2,7 @@ import type { SpectrumSource } from "../../audio/index";
 import type { Controller } from "../controller";
 import { draftView } from "../model/draft";
 import type { GalleryExtras } from "../model/gallery";
+import { sendModeOf } from "../model/group-model";
 import type { UiState } from "../model/reducer";
 import { relayView, type SlipRelayView } from "../model/relay-view";
 import { formatKHz, scopeWindow } from "../model/scope-map";
@@ -16,7 +17,12 @@ import type { Slip as SlipModel } from "../model/tape";
 import { App } from "./App";
 import { ChannelModeNote, ChannelSwitch, QuietNotice } from "./ChannelSwitch";
 import { channelCopy } from "./channel-copy";
-import { GroupKeyBar } from "./GroupKeyBar";
+import { GroupKeyBar, groupKeyBarProps } from "./GroupKeyBar";
+import {
+  KeySheet,
+  type KeySheetActions,
+  type KeySheetContext,
+} from "./KeySheets";
 import { ListenLatch } from "./ListenLatch";
 import { MessageWell } from "./MessageWell";
 import { Notice } from "./Notice";
@@ -35,7 +41,7 @@ import { SosButton } from "./SosButton";
 import { StatusWindow } from "./StatusWindow";
 import type { MicSheetReason } from "./sheet-copy";
 import { Tape } from "./Tape";
-import { TransmitKey } from "./TransmitKey";
+import { TransmitKey, transmitName } from "./TransmitKey";
 
 /** What the screen asks of the controller. The gallery passes no-ops. */
 export type ScreenActions = Pick<
@@ -55,6 +61,17 @@ export type ScreenActions = Pick<
   | "micRetry"
   | "passOn"
   | "holdsWire"
+  | "sheetCloseIf"
+  | "createGroup"
+  | "cancelCreate"
+  | "joinGroup"
+  | "ignoreOffer"
+  | "setSendLocked"
+  | "playScreech"
+  | "askLeave"
+  | "stayInGroup"
+  | "leaveGroup"
+  | "listenForKey"
 >;
 
 /** Hooks for the PWA runtime (task 5.3). Absent hooks leave the buttons inert or hidden. */
@@ -77,7 +94,10 @@ export interface ScreenProps {
   reducedMotion: boolean;
   /** Id of the slip that was just added. */
   freshId?: string | null;
-  /** Gallery only. The live app passes none and the reserved slots stay empty. */
+  /**
+   * Gallery only. The live app passes none: the group key bar is mounted in every power
+   * state and the quick keys and SOS slots stay empty.
+   */
   extras?: GalleryExtras;
   pwa?: PwaHooks;
 }
@@ -97,9 +117,50 @@ function micReason(state: UiState): MicSheetReason {
   return hit ?? "error";
 }
 
+/** The key Sheet taps, mapped onto the controller (crypto design "Key sheets"). */
+export function keySheetActions(actions: ScreenActions): KeySheetActions {
+  return {
+    show: (id) => actions.sheetOpen(id),
+    close: (id) => actions.sheetCloseIf(id),
+    create: (typedName, confirmed) => actions.createGroup(typedName, confirmed),
+    cancelCreate: () => actions.cancelCreate(),
+    playScreech: () => actions.playScreech(),
+    askLeave: () => actions.askLeave(),
+    stayInGroup: () => actions.stayInGroup(),
+    leave: () => actions.leaveGroup(),
+    join: () => actions.joinGroup(),
+    ignoreOffer: () => actions.ignoreOffer(),
+    listen: () => actions.listenForKey(),
+  };
+}
+
+/** Power, microphone, channel, send and fault facts of the key Sheets' disabled reasons. */
+export function keySheetContext(state: UiState): KeySheetContext {
+  return {
+    power: state.power === "on",
+    micLive: state.mic === "live",
+    channel: state.channel,
+    inFlight: state.tx.phase === "sending" || state.group.txBusy,
+    fault: state.fault !== null,
+  };
+}
+
 function Sheets(props: ScreenProps) {
   const { state, actions, pwa } = props;
   switch (state.sheet) {
+    case "key-open":
+    case "key-create":
+    case "key-share":
+    case "key-join":
+    case "key-offer":
+      return (
+        <KeySheet
+          id={state.sheet}
+          view={state.group}
+          ctx={keySheetContext(state)}
+          actions={keySheetActions(actions)}
+        />
+      );
     case "onboarding-1":
       return (
         <Onboarding1
@@ -152,7 +213,10 @@ function sosState(extras: GalleryExtras): "holding" | "default" {
  */
 export function Screen(props: ScreenProps) {
   const { state, now, actions, extras, pwa } = props;
-  const draft = draftView(state.draft);
+  // One Send_Mode per render: the bar, the meter, the airtime and the Transmit name all
+  // read it here, so no render mixes the two modes (crypto Requirement 11.7).
+  const mode = sendModeOf(state.group);
+  const draft = draftView(state.draft, mode);
   const airtimeMs =
     draft.wireLength === null
       ? null
@@ -245,10 +309,22 @@ export function Screen(props: ScreenProps) {
           airtimeMs={airtimeMs}
           progress={progress}
           flash={transmitFlash(state, now)}
+          name={transmitName(state.group)}
           onTap={actions.transmit}
         />
       }
-      groupKey={extras?.showGroupKeyBar ? <GroupKeyBar state="open" /> : null}
+      groupKey={
+        // Live: every power state, never an empty slot (crypto 11.1). Gallery: as the fixture asks.
+        !extras || extras.showGroupKeyBar ? (
+          <GroupKeyBar
+            {...groupKeyBarProps(state.group, {
+              onKey: () => actions.sheetOpen("key-open"),
+              onShare: () => actions.sheetOpen("key-share"),
+              onModeChange: (locked) => actions.setSendLocked(locked),
+            })}
+          />
+        ) : null
+      }
       quickKeys={extras?.showQuickKeys ? <QuickKeys /> : null}
       sos={
         extras?.showSosSlot ? (
@@ -268,6 +344,7 @@ export function Screen(props: ScreenProps) {
             onToggle={actions.tapeToggle}
             freshId={props.freshId}
             relay={relay}
+            groupHeld={state.group.group !== null}
             onPassOn={actions.passOn}
             onLater={pwa?.onLater}
             onRestart={pwa?.onRestart}

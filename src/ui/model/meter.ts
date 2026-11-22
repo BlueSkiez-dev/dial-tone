@@ -35,7 +35,13 @@ export function meterView(bytes: number, limit: number): MeterView {
   return { bytes, limit, lit, over, segments };
 }
 
-/** The open-channel single-frame limit the well uses. */
-export function wellLimit(): number {
-  return plaintextCapacity({ encrypted: false, multi: false });
+/**
+ * Send_Mode of the crypto spec. Defined here until `group-model.ts` exists;
+ * that module should re-export this type, not redefine it.
+ */
+export type SendMode = "open" | "locked";
+
+/** The single-frame Well_Limit for the Send_Mode. Never a literal. */
+export function wellLimit(mode: SendMode = "open"): number {
+  return plaintextCapacity({ encrypted: mode === "locked", multi: false });
 }

@@ -15,8 +15,9 @@ export interface DeviceProps {
   transmit?: ComponentChildren;
   /** Listen latch and the Tape. */
   tape?: ComponentChildren;
-  /** Gallery only: fills the reserved slots. The live app leaves them empty. */
+  /** Group key bar. The live app fills it in every power state (crypto Requirement 11.1). */
   groupKey?: ComponentChildren;
+  /** Gallery only: quick keys and SOS. The live app leaves these two slots empty. */
   quickKeys?: ComponentChildren;
   sos?: ComponentChildren;
   /** Direction of the raised signal line pulse. */
@@ -32,8 +33,9 @@ function slotClass(name: string, content: ComponentChildren): string {
 
 /**
  * The modem body: frosted shell over the circuit board, with the faceplate inside.
- * The three reserved slots (group key bar, quick keys, SOS) are empty containers that
- * collapse to 0 x 0 while empty and return to their Figma size when content is mounted.
+ * The three reserved slots (group key bar, quick keys, SOS) collapse to 0 x 0 while empty
+ * and return to their Figma size when content is mounted. The live app always mounts the
+ * group key bar and never the quick keys or SOS.
  */
 export function Device(props: DeviceProps) {
   const signal = props.signal ?? "idle";
@@ -84,13 +86,20 @@ export function Device(props: DeviceProps) {
           <p class="silk-label">{copy.labels.channel}</p>
           <section class="part part-channel">{props.channel}</section>
         </div>
+        {/* Figma 273:129: a 22 px "Group key" caption row above the bar. The slot height is
+            that row plus the bar of the state shown (crypto Requirement 11.1). */}
         <div
           class={slotClass("slot-group-key", props.groupKey)}
           data-slot="group-key"
           role="presentation"
-          aria-label={copy.slots.groupKey}
+          aria-label={props.groupKey ? undefined : copy.slots.groupKey}
         >
-          {props.groupKey}
+          {props.groupKey ? (
+            <>
+              <p class="silk-label">{copy.labels.groupKey}</p>
+              {props.groupKey}
+            </>
+          ) : null}
         </div>
         <section class="message-block">
           <p class="silk-label">{copy.labels.message}</p>

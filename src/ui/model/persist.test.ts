@@ -10,7 +10,12 @@ import {
 } from "./persist";
 import { TAPE_MAX } from "./tape";
 
-const flags = { onboarded: true, micWasGranted: false, firstPowerShown: true };
+const flags = {
+  onboarded: true,
+  micWasGranted: false,
+  firstPowerShown: true,
+  groupHint: "Shelter 4",
+};
 
 function fakeTimer(): Timer & { fire(): void; pending: number } {
   let fn: (() => void) | null = null;
@@ -152,6 +157,282 @@ describe("parseSaved", () => {
     expect(raw).toContain('"passedOn":true');
   });
 
+  it("loads locked and locked-no-key slips with only the listed fields", () => {
+    const raw = JSON.stringify({
+      v: 1,
+      tape: [
+        {
+          kind: "locked",
+          id: "a",
+          at: 1,
+          text: "é",
+          bytes: 99,
+          hop: 2,
+          group: "Shelter 4",
+          passedOn: true,
+          extra: "x",
+        },
+        {
+          kind: "locked-no-key",
+          id: "b",
+          at: 2,
+          hop: 3,
+          text: "secret",
+          bytes: 6,
+          group: "Shelter 4",
+          passedOn: "true",
+        },
+      ],
+    });
+    expect(parseSaved(raw)?.tape).toEqual([
+      {
+        kind: "locked",
+        id: "a",
+        at: 1,
+        text: "é",
+        bytes: 2,
+        hop: 2,
+        group: "Shelter 4",
+        passedOn: true,
+      },
+      { kind: "locked-no-key", id: "b", at: 2, hop: 3 },
+    ]);
+  });
+
+  it("drops locked slips with a missing or invalid group or a bad hop", () => {
+    const ok = { kind: "locked", at: 1, text: "hi", hop: 0, group: "Ridge" };
+    const raw = JSON.stringify({
+      v: 1,
+      tape: [
+        { ...ok, id: "keep" },
+        { ...ok, id: "nogroup", group: undefined },
+        { ...ok, id: "empty", group: "" },
+        { ...ok, id: "ctrl", group: "a\u0000b" },
+        { ...ok, id: "long", group: "x".repeat(33) },
+        { ...ok, id: "num", group: 7 },
+        { ...ok, id: "hop", hop: 16 },
+        { kind: "locked-no-key", id: "nkhop", at: 1, hop: -1 },
+        { kind: "locked-no-key", id: "nkkeep", at: 1, hop: 15 },
+      ],
+    });
+    expect(parseSaved(raw)?.tape.map((t) => t.id)).toEqual(["keep", "nkkeep"]);
+  });
+
+  it("keeps a valid group on a sent slip and drops an invalid one", () => {
+    const sent = {
+      kind: "sent",
+      at: 1,
+      text: "hi",
+      mode: "call",
+      airtimeMs: 2000,
+    };
+    const raw = JSON.stringify({
+      v: 1,
+      tape: [
+        { ...sent, id: "open" },
+        { ...sent, id: "locked", group: "Ridge ✓" },
+        { ...sent, id: "bad", group: " Ridge" },
+        { ...sent, id: "null", group: null },
+      ],
+    });
+    const tape = parseSaved(raw)?.tape ?? [];
+    expect(tape.map((t) => t.id)).toEqual(["open", "locked"]);
+    expect("group" in (tape[0] ?? {})).toBe(false);
+    expect(tape[1]).toMatchObject({ group: "Ridge ✓" });
+  });
+
+  it("drops any slip with an array-valued field", () => {
+    const raw = JSON.stringify({
+      v: 1,
+      tape: [
+        { kind: "heard", id: "a", at: 1, text: "hi", hop: 1, extra: [1] },
+        { kind: "locked-no-key", id: "b", at: 1, hop: 1, text: [104, 105] },
+        { kind: "locked", id: "c", at: 1, text: "x", hop: 0, group: ["R"] },
+        { kind: "system", id: "d", at: 1, noticeKey: "joined", relay: [] },
+        { kind: "update-ready", id: "e", at: 1, k: [] },
+        { kind: "update-ready", id: "f", at: 1 },
+      ],
+    });
+    expect(parseSaved(raw)?.tape.map((t) => t.id)).toEqual(["f"]);
+  });
+
+  it("accepts the crypto notice keys and validates detail on joined, left and key-gone", () => {
+    const keys = [
+      "key-offer",
+      "key-offer-bad",
+      "key-offer-same",
+      "joined",
+      "left",
+      "key-not-saved",
+      "key-may-be-cleared",
+      "key-gone",
+      "key-store-corrected",
+    ];
+    const accepted = JSON.stringify({
+      v: 1,
+      tape: keys.map((noticeKey, i) => ({
+        kind: "system",
+        id: `k${i}`,
+        at: i,
+        noticeKey,
+      })),
+    });
+    expect(parseSaved(accepted)?.tape.length).toBe(keys.length);
+
+    const raw = JSON.stringify({
+      v: 1,
+      tape: [
+        { kind: "system", id: "j", at: 1, noticeKey: "joined", detail: "R" },
+        { kind: "system", id: "l", at: 2, noticeKey: "left", detail: "" },
+        { kind: "system", id: "g", at: 3, noticeKey: "key-gone", detail: 4 },
+        {
+          kind: "system",
+          id: "m",
+          at: 4,
+          noticeKey: "key-may-be-cleared",
+          detail: "R",
+        },
+      ],
+    });
+    expect(parseSaved(raw)?.tape).toEqual([
+      { kind: "system", id: "j", at: 1, noticeKey: "joined", detail: "R" },
+      { kind: "system", id: "m", at: 4, noticeKey: "key-may-be-cleared" },
+    ]);
+  });
+
+  it("loads key-store-corrected with no detail, ignores a stored detail and still drops unknown keys", () => {
+    const raw = JSON.stringify({
+      v: 1,
+      tape: [
+        { kind: "system", id: "a", at: 1, noticeKey: "key-store-corrected" },
+        {
+          kind: "system",
+          id: "b",
+          at: 2,
+          noticeKey: "key-store-corrected",
+          detail: "Ridge",
+        },
+        {
+          kind: "system",
+          id: "c",
+          at: 3,
+          noticeKey: "key-store-fixed",
+          detail: "Ridge",
+        },
+      ],
+    });
+    const tape = parseSaved(raw)?.tape;
+    expect(tape).toEqual([
+      { kind: "system", id: "a", at: 1, noticeKey: "key-store-corrected" },
+      { kind: "system", id: "b", at: 2, noticeKey: "key-store-corrected" },
+    ]);
+    expect(tape?.some((s) => "detail" in s)).toBe(false);
+
+    const slip = {
+      kind: "system" as const,
+      id: "r",
+      at: 5,
+      noticeKey: "key-store-corrected" as const,
+    };
+    const round = serialize({
+      tape: [slip],
+      draft: "",
+      channel: "room",
+      flags,
+    });
+    expect(parseSaved(round)?.tape).toEqual([slip]);
+  });
+
+  it("storedSlip drops relay metadata from locked and locked-no-key slips", () => {
+    const relay = { hop: 1, ttl: 2, multi: false, keyOffer: false };
+    const locked = {
+      kind: "locked" as const,
+      id: "a",
+      at: 1,
+      text: "hi",
+      bytes: 2,
+      hop: 1,
+      group: "Ridge",
+      relay,
+    };
+    const noKey = {
+      kind: "locked-no-key" as const,
+      id: "b",
+      at: 2,
+      hop: 1,
+      relay,
+      passedOn: true as const,
+    };
+    expect("relay" in storedSlip(locked)).toBe(false);
+    expect(storedSlip(noKey)).toEqual({
+      kind: "locked-no-key",
+      id: "b",
+      at: 2,
+      hop: 1,
+      passedOn: true,
+    });
+    const raw = serialize({
+      tape: [locked, noKey],
+      draft: "",
+      channel: "room",
+      flags,
+    });
+    expect(raw).not.toContain("relay");
+    expect(parseSaved(raw)?.tape).toEqual([
+      storedSlip(locked),
+      storedSlip(noKey),
+    ]);
+  });
+
+  it("keeps a valid Group_Hint, including a 32-byte one", () => {
+    const max = "é".repeat(16);
+    for (const hint of ["Shelter 4", max, null]) {
+      const raw = serialize({
+        tape: [],
+        draft: "",
+        channel: "room",
+        flags: { ...flags, groupHint: hint },
+      });
+      expect(parseSaved(raw)?.flags.groupHint).toBe(hint);
+    }
+  });
+
+  it("loads an invalid Group_Hint as null without dropping the other flags", () => {
+    const bad: unknown[] = [
+      undefined,
+      null,
+      7,
+      true,
+      ["Shelter"],
+      { n: "Shelter" },
+      "",
+      " Shelter",
+      "Shelter\t",
+      "a\u0000b",
+      "a\u0085b",
+      "é".repeat(17),
+      "x".repeat(33),
+      "x\ud800",
+    ];
+    for (const groupHint of bad) {
+      const raw = JSON.stringify({
+        v: 1,
+        flags: {
+          onboarded: true,
+          micWasGranted: true,
+          firstPowerShown: true,
+          groupHint,
+        },
+      });
+      expect(parseSaved(raw)?.flags, String(groupHint)).toEqual({
+        onboarded: true,
+        micWasGranted: true,
+        firstPowerShown: true,
+        groupHint: null,
+      });
+    }
+  });
+
   it("cuts the tape to TAPE_MAX keeping the newest", () => {
     const tape = Array.from({ length: TAPE_MAX + 5 }, (_, i) => ({
       kind: "update-ready",
@@ -196,6 +477,19 @@ describe("createStore", () => {
     const loaded = store.load();
     expect(loaded?.flags).toEqual(flags);
     expect(loaded?.tape).toEqual([]);
+  });
+
+  it("disabled: the Group_Hint is still written and loads back", () => {
+    const storage = memStorage();
+    const store = createStore(storage, { timer: fakeTimer(), enabled: false });
+    store.save({ ...state, flags: { ...flags, groupHint: "Ridge ✓" } });
+    store.flush();
+    const saved = JSON.parse(storage.data.get("dialtone.v1.flags") ?? "null");
+    expect(saved.groupHint).toBe("Ridge ✓");
+    expect(createStore(storage, { enabled: false }).load()?.flags).toEqual({
+      ...flags,
+      groupHint: "Ridge ✓",
+    });
   });
 
   it("swallows storage exceptions", () => {

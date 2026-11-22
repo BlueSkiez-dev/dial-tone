@@ -1,6 +1,6 @@
 import type { ProfileId } from "../../audio/index";
 import { PROFILES } from "../../audio/index";
-import { utf8ByteLength } from "../../protocol/index";
+import { utf8ByteLength, validGroupNameBytes } from "../../protocol/index";
 import {
   type NoticeKey,
   SLIP_TEXT_MAX,
@@ -9,7 +9,7 @@ import {
   TAPE_MAX,
 } from "./tape";
 
-/** One constant turns tape and draft persistence off. Flags and channel still persist. */
+/** One constant turns tape and draft persistence off. Flags (with the Group_Hint) and channel still persist. */
 export const PERSIST_ENABLED = true;
 export const STORAGE_PREFIX = "dialtone.v1.";
 export const DEBOUNCE_MS = 300;
@@ -19,6 +19,8 @@ export interface SavedFlags {
   readonly onboarded: boolean;
   readonly micWasGranted: boolean;
   readonly firstPowerShown: boolean;
+  /** Group_Name of the last group the Key_Store saved or loaded. Never key bytes. */
+  readonly groupHint: string | null;
 }
 
 export interface SavedState {
@@ -28,17 +30,30 @@ export interface SavedState {
   readonly flags: SavedFlags;
 }
 
+/** Notice keys a stored System slip may carry (ui-shell 16.3, crypto 20.9). */
 const NOTICE_KEYS: readonly NoticeKey[] = [
   "unsupported",
   "mic-again",
   "listening-open",
   "unreadable",
   "relay-failed",
+  "key-offer",
+  "key-offer-bad",
+  "key-offer-same",
+  "joined",
+  "left",
+  "key-not-saved",
+  "key-may-be-cleared",
+  "key-gone",
+  "key-store-corrected",
 ];
+
+/** Notice keys whose optional `detail` is a Group_Name. Any other key ignores a stored `detail`. */
+const DETAIL_KEYS: readonly NoticeKey[] = ["joined", "left", "key-gone"];
 
 /** The shape written to storage: no relay metadata, passedOn only when true. */
 export function storedSlip(slip: Slip): Slip {
-  if (slip.kind !== "heard" && slip.kind !== "system") return slip;
+  if (slip.kind === "sent" || slip.kind === "update-ready") return slip;
   const { relay: _relay, passedOn, ...rest } = slip;
   return passedOn === true
     ? ({ ...rest, passedOn: true } as Slip)
@@ -63,8 +78,21 @@ function capDraft(v: unknown): string {
   return Array.from(v).slice(0, SLIP_TEXT_MAX).join("");
 }
 
+function validHop(v: unknown): number | null {
+  return typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= HOP_MAX
+    ? v
+    : null;
+}
+
+function passedOnOf(v: Record<string, unknown>): { passedOn?: true } {
+  return v.passedOn === true ? { passedOn: true } : {};
+}
+
+/** Only the listed fields are read; `relay` never is, and a stored `text` on `locked-no-key` is ignored. */
 function validSlip(v: unknown): Slip | null {
   if (!isObject(v)) return null;
+  // crypto 20.13: any array-valued field drops the slip.
+  if (Object.values(v).some((f) => Array.isArray(f))) return null;
   const { id, at } = v;
   if (typeof id !== "string" || id === "") return null;
   if (typeof at !== "number" || !Number.isFinite(at)) return null;
@@ -74,6 +102,11 @@ function validSlip(v: unknown): Slip | null {
       const air = v.airtimeMs;
       if (typeof air !== "number" || !Number.isFinite(air) || air < 0)
         return null;
+      let group: string | null = null;
+      if (Object.hasOwn(v, "group")) {
+        group = validGroupHint(v.group);
+        if (group === null) return null;
+      }
       const text = capText(v.text);
       return {
         kind: "sent",
@@ -83,18 +116,13 @@ function validSlip(v: unknown): Slip | null {
         bytes: utf8ByteLength(text),
         mode: v.mode,
         airtimeMs: air,
+        ...(group !== null ? { group } : {}),
       };
     }
     case "heard": {
       if (typeof v.text !== "string") return null;
-      const hop = v.hop;
-      if (
-        typeof hop !== "number" ||
-        !Number.isInteger(hop) ||
-        hop < 0 ||
-        hop > HOP_MAX
-      )
-        return null;
+      const hop = validHop(v.hop);
+      if (hop === null) return null;
       const text = capText(v.text);
       return {
         kind: "heard",
@@ -103,18 +131,47 @@ function validSlip(v: unknown): Slip | null {
         text,
         bytes: utf8ByteLength(text),
         hop,
-        ...(v.passedOn === true ? { passedOn: true as const } : {}),
+        ...passedOnOf(v),
       };
+    }
+    case "locked": {
+      if (typeof v.text !== "string") return null;
+      const hop = validHop(v.hop);
+      if (hop === null) return null;
+      const group = validGroupHint(v.group);
+      if (group === null) return null;
+      const text = capText(v.text);
+      return {
+        kind: "locked",
+        id,
+        at,
+        text,
+        bytes: utf8ByteLength(text),
+        hop,
+        group,
+        ...passedOnOf(v),
+      };
+    }
+    case "locked-no-key": {
+      const hop = validHop(v.hop);
+      if (hop === null) return null;
+      return { kind: "locked-no-key", id, at, hop, ...passedOnOf(v) };
     }
     case "system": {
       const key = NOTICE_KEYS.find((k) => k === v.noticeKey);
       if (key === undefined) return null;
+      let detail: string | null = null;
+      if (DETAIL_KEYS.includes(key) && Object.hasOwn(v, "detail")) {
+        detail = validGroupHint(v.detail);
+        if (detail === null) return null;
+      }
       return {
         kind: "system",
         id,
         at,
         noticeKey: key,
-        ...(v.passedOn === true ? { passedOn: true as const } : {}),
+        ...(detail !== null ? { detail } : {}),
+        ...passedOnOf(v),
       };
     }
     case "update-ready":
@@ -124,12 +181,30 @@ function validSlip(v: unknown): Slip | null {
   }
 }
 
+const utf8 = new TextEncoder();
+
+/** True when the string has a lone surrogate, which TextEncoder would hide as U+FFFD. */
+function hasLoneSurrogate(v: string): boolean {
+  for (const ch of v) {
+    const cp = ch.codePointAt(0) ?? 0;
+    if (cp >= 0xd800 && cp <= 0xdfff) return true;
+  }
+  return false;
+}
+
+/** A Group_Hint is kept only when it is a Valid_Group_Name string (crypto 20.10). */
+export function validGroupHint(v: unknown): string | null {
+  if (typeof v !== "string" || hasLoneSurrogate(v)) return null;
+  return validGroupNameBytes(utf8.encode(v)) ? v : null;
+}
+
 function validFlags(v: unknown): SavedFlags {
   const o = isObject(v) ? v : {};
   return {
     onboarded: o.onboarded === true,
     micWasGranted: o.micWasGranted === true,
     firstPowerShown: o.firstPowerShown === true,
+    groupHint: validGroupHint(o.groupHint),
   };
 }
 

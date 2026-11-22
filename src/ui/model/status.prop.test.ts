@@ -74,6 +74,8 @@ const uiState: fc.Arbitrary<UiState> = fc
       },
       connectUntil: r.connectUntil,
       foreground: r.foreground,
+      // The Key_Store load has finished with no group: the Open limit applies.
+      group: { ...base.group, load: "done" as const },
     };
   });
 

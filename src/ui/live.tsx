@@ -21,6 +21,8 @@ function prefersReducedMotion(): boolean {
 export function LiveApp({ controller, transport, pwa }: LiveAppProps) {
   const [, bump] = useReducer((n: number) => n + 1, 0);
   const state = controller.getState();
+  const rendered = useRef(state);
+  rendered.current = state;
   const newest = state.tape[state.tape.length - 1]?.id ?? null;
   const seen = useRef(newest);
   const fresh = useRef<string | null>(null);
@@ -29,7 +31,13 @@ export function LiveApp({ controller, transport, pwa }: LiveAppProps) {
     fresh.current = newest;
   }
 
-  useEffect(() => controller.subscribe(() => bump(0)), [controller]);
+  useEffect(() => {
+    const off = controller.subscribe(() => bump(0));
+    // A change between the first render and this subscribe (the start-up group load can
+    // finish there) notified nobody: render once more so it is not lost.
+    if (controller.getState() !== rendered.current) bump(0);
+    return off;
+  }, [controller]);
   useEffect(() => {
     document.documentElement.dataset.theme = state.theme;
   }, [state.theme]);

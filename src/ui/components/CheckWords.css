@@ -1,0 +1,23 @@
+/* Check words. X Phosphor on glass only (design-system.md). Wraps in reading order
+   (left to right, then top to bottom) when the row is narrower, as in the bar. */
+.check-words {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.check-word {
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: var(--radius-8);
+  background: var(--glass);
+  box-shadow: var(--shadow-recess-5), var(--shadow-raised-1);
+  color: var(--phosphor);
+  font: var(--type-check-word);
+  letter-spacing: var(--type-check-word-tracking);
+  white-space: nowrap;
+}

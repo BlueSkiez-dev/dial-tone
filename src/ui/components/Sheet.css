@@ -260,6 +260,16 @@
   transform: translateY(1px);
 }
 
+/* Disabled: same label, dimmed like the other disabled controls; stays focusable. */
+.sheet-button[aria-disabled="true"] {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.sheet-button[aria-disabled="true"]:active {
+  transform: none;
+}
+
 .sheet-button:focus-visible {
   outline: 2px solid var(--ink);
   outline-offset: 2px;

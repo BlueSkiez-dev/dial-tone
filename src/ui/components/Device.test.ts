@@ -5,6 +5,7 @@ import { App } from "./App";
 import { Device } from "./Device";
 
 const css = readFileSync("src/ui/styles/device.css", "utf8");
+const barCss = readFileSync("src/ui/components/GroupKeyBar.css", "utf8");
 
 describe("Device frame", () => {
   const html = renderToString(Device({}));
@@ -38,9 +39,26 @@ describe("Device frame", () => {
     expect(css).not.toMatch(/\.part-tape\s*{[^}]*margin-top: 44px/);
   });
   it("gives the slots the Figma heights", () => {
-    expect(css).toMatch(/\.slot-group-key\s*{[^}]*height: 76px/);
     expect(css).toMatch(/\.slot-quick-keys\s*{[^}]*height: 40px/);
     expect(css).toMatch(/\.slot-sos\s*{[^}]*height: 95px/);
+  });
+
+  it("sizes the group key slot as the 22 px caption row plus the bar shown (crypto 11.1)", () => {
+    // No fixed slot height: 22 + 54 = 76 for Open and Loading, 22 + 118 = 140 for the group states.
+    expect(css).toMatch(/\.slot-group-key\s*{[^}]*height: auto/);
+    expect(css).not.toMatch(/\.slot-group-key\s*{[^}]*height: \d/);
+    expect(css).toMatch(
+      /\.slot-group-key > \.silk-label\s*{[^}]*height: 22px;[^}]*margin: 0/,
+    );
+    expect(barCss).toMatch(
+      /\[data-state="open"\],\s*\.group-key-bar\[data-state="loading"\]\s*{\s*height: 54px/,
+    );
+    expect(barCss).toMatch(/\[data-switch="true"\]\s*{\s*height: 118px/);
+    const out = renderToString(Device({ groupKey: "bar" }));
+    expect(out).toMatch(
+      /data-slot="group-key"[^>]*><p class="silk-label">Group key<\/p>bar<\/div>/,
+    );
+    expect(out).not.toContain("Group key (reserved)");
   });
 
   it("is fluid: 10 px page gutter, device up to 430 px, paddings 15 and 18 (requirement 22)", () => {

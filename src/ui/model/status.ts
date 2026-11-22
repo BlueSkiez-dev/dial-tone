@@ -1,4 +1,5 @@
 import { draftView } from "./draft";
+import { sendModeOf } from "./group-model";
 import type { UiState } from "./reducer";
 
 export type LedId = "MR" | "AA" | "CD" | "OH" | "RD" | "SD";
@@ -99,7 +100,7 @@ export function statusView(s: UiState, now: number): StatusView {
   if (now < s.carrier.shownUntil) {
     return row(["MR", "CD"], "CARRIER", "carrier");
   }
-  const tooLong = draftView(s.draft).status === "too-long";
+  const tooLong = draftView(s.draft, sendModeOf(s.group)).status === "too-long";
   if (aa.length > 0) {
     return row(
       ["MR"],
@@ -119,7 +120,11 @@ export function statusView(s: UiState, now: number): StatusView {
 export function transmitState(s: UiState): TransmitState {
   if (s.power !== "on" || s.fault !== null) return "disabled";
   if (s.tx.phase === "sending") return "sending";
-  return draftView(s.draft).status === "ok" ? "default" : "disabled";
+  // crypto Requirement 11.6: no send before the Active_Group is known.
+  if (s.group.load === "pending") return "disabled";
+  return draftView(s.draft, sendModeOf(s.group)).status === "ok"
+    ? "default"
+    : "disabled";
 }
 
 /** Independent of `foreground`: a hidden page with a live mic still reads Listening. */

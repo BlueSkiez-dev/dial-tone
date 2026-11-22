@@ -41,5 +41,20 @@ describe("meterView", () => {
     expect(wellLimit()).toBe(
       plaintextCapacity({ encrypted: false, multi: false }),
     );
+    expect(wellLimit("open")).toBe(wellLimit());
+  });
+
+  it("wellLimit is the encrypted single-frame capacity when Locked", () => {
+    expect(wellLimit("locked")).toBe(
+      plaintextCapacity({ encrypted: true, multi: false }),
+    );
+    expect(wellLimit("open")).toBe(128);
+    expect(wellLimit("locked")).toBe(112);
+  });
+
+  it("41 bytes light 9 segments Locked and 8 Open", () => {
+    expect(meterView(41, wellLimit("locked")).lit).toBe(9);
+    expect(meterView(41, wellLimit("open")).lit).toBe(8);
+    expect(meterView(112, wellLimit("locked")).lit).toBe(24);
   });
 });

@@ -321,3 +321,94 @@ At every width every part (and every element drawn inside it) stays inside the f
 
 Checks (task 10.1): `npm.cmd run typecheck` passed. `npm.cmd run lint` 0 errors, 7 warnings (unchanged). `npm.cmd test` 87 files, 634 tests passed. `npm.cmd run test:e2e` 54 passed (5 new in `fluid.spec.ts`, which runs in the `dev` project), with Playwright starting both servers and `workers: 1`.
 Strings written by the implementer in this task: none in the app.
+
+
+## Crypto Gallery names against Figma (crypto task 10.1, requirements 11.8, 18.5 to 18.8)
+
+Method: Figma MCP `get_screenshot` per node (file `VDyiOLNBAavxsBHP15j1Sj`), `get_design_context` for numbers (`270:302`, `270:413`, `318:21`, `318:60`, `213:215`, `270:477`, `270:540`), the Loading padlock SVG asset, and Playwright (Chromium, 390 x 844) from `npm run dev` on port 5199 (background process, stopped, port closed). Compared by eye plus node numbers; no pixel diff. Screenshots are in `test-results/qa-shots/crypto-10-1/` (git-ignored; `npm run test:e2e` wipes that folder, so only `after/` of the last shots is left).
+
+**2x was not possible.** `get_screenshot` returned each node at its natural size (for example 470 x 368 for `270:179` with `maxDimension` 2048, 304 x 119 for `318:21`); the tool does not upscale. Requirement 18.5 asks for 2x or more: recorded as a limitation, not met. The Playwright half was taken at 2x for the parts and 1x for sheets.
+
+**Compared with Figma:** 24 of 24 names, at these depths. Viewed side by side: `key-open`, `key-create`, `key-share`, `key-join`, `key-offer`, `group-bar-open` (Figma shot fetched, structure only), `group-bar-loading`, `group-bar-locked-switch`, `group-bar-held-open`, `mode-switch-open` / `-locked-disabled` (Figma `318:6`, `318:10`), `locked-slip`, `locked-no-key-slip`, `group-screen-12`, `group-screen-13`. Compared by node numbers only (no Figma picture viewed): `mode-switch-locked` (instance inside `318:21`), `mode-switch-open-disabled` (`318:14`, same recipe as `318:10`; not fetched), `check-words` (numbers of `270:413`), `group-bar-locked` (Figma shot fetched, numbers from `318:21`), `group-screen-07` to `11` (same sheets as `270:179` to `270:302`; the docked frames `249:2` to `253:2` were not fetched).
+
+### Result per name
+
+| Gallery name | Node | Differences | Fix or reason |
+|---|---|---|---|
+| `key-open`, `group-screen-07` | `270:179` | None found: kicker, title, both paragraphs, both buttons equal; sheet 307.8 against 308. Create keycap shows a focus ring (autofocus), Figma has none. | Matched. |
+| `key-create`, `-08` | `270:205` | Figma: paragraph, then field, then Back / Create key; build: field first, reason line, two honesty paragraphs. Sheet 376.1 against 294. Figma's field shows typed text with a blue ring, build ring is `--ink`. | Open: honesty texts 15.1/15.3 are extra drafted copy (exception "drafted copy wins"); the test requires them adjacent, so the field cannot sit between. Field-first is the focus design. Not forced. |
+| `key-share`, `-09` | `270:244` | Group code card and QR missing; body text differs; build shows the group name as a line, Figma inside the card. Words: Figma chips centred on the plate, build had a glass strip behind them. Sheet 451.3 against 594. | Exceptions 18.7 (card, "scan" copy). Strip **fixed** (below). |
+| `key-join`, `-10` | `270:269` | No "Scan code" (exception). Figma has "Back" as an underlined link under the two keys; build shows Back as the secondary key in place of Scan code. Text differs (drafted copy). Sheet 230.3 against 263. | Exceptions for Scan code and copy. Back link: open, a test pins Back as the secondary button. |
+| `key-offer`, `-11` | `270:302` | Text, buttons and chips equal. Before the fix the words sat on a full-width glass strip (Figma: four separate chips, centred) and the sheet was 9.8 px taller. | **Fixed.** Sheet now 343.8 against 344. |
+| `group-bar-open` | `270:361` | Padlock, two lines, "Key" key equal; height 54. | Matched (structure; Figma shot 309 x 63 includes the ring). |
+| `group-bar-loading` | `318:60` | Open padlock: the Figma SVG is the open padlock paths, stroke `#8E938E`, group opacity 0.4, same as `public/art/icon-padlock-open.svg` at 0.4. Skeleton 96 x 10 and 140 x 8, radius 2, gap 4, "Key" at 0.55, gap 10, 54 high: all equal. | Matched, verified. |
+| `group-bar-locked-switch` | `318:21` | Display fill was a linear gradient, Figma is radial (centre 25% across the top, radii 130% x 110%, `--glass-hi` to `--glass` at 70%). Words: Figma prints "Locked · YARROW LANTERN JADE CIRRUS" as grey text (`--ink-on-glass`, Plex Mono 11.5) under a phosphor name; build prints phosphor chips without the "Locked ·" prefix. Heights 66 + 8 + 44 = 118 equal. Padding 10/14, gap 12, radius 16, ring, inset and mini key (69 wide, radius 10) equal. | Radial fill **fixed**. Words **fixed** (see open item 3): one grey line "Locked · ABANDON ABILITY ABLE ABOUT", Plex Mono Regular 11.5 / 15.525 (computed), `rgb(163, 169, 163)` = `--ink-on-glass`, directly under the name (name 15 px high at y 17.7, words 15.5 px at y 32.7, bar 118 high). Figma's words box is 32 high (two wrapped lines, container 47 high at y 9.5); the build is one line with an ellipsis (user decision), so the text block is 30.5 high and centred, 8 px lower than Figma's. |
+| `group-bar-held-open` | `318:39` | Layout, "Open channel", name line, Share, switch equal. Figma sample name is upper case ("SHELTER NET"); the build prints the name as typed. | Fill fixed as above. Name case: open (Figma text style not re-read for an upper-case rule). |
+| `group-bar-locked` | `270:375` | As `318:21` without the switch; 66.05 high. Gallery only. | Fill fixed as above; words **fixed** as above (measured: name y 17.75, words y 32.75, bar 66.05 high). |
+| `mode-switch-locked` / `-open` / `-locked-disabled` / `-open-disabled` | `318:2` / `318:6` / `318:10` / `318:14` | Label, track 56 x 28, thumb 24, positions and 0.55 dimming equal. Thumb shadow: Figma `0 5px 9px -3px`; build had no -3px spread. The Channel switch thumb (`213:199`) has no spread, so that one was right. | **Fixed** for the Mode switch only (token `--switch-thumb-shadow-mode`); Channel switch unchanged. |
+| `check-words` | `270:413` | Chip radius was 6, Figma 8. Chip top-edge light: Figma has an outer `0 1px 0 rgba(255,255,255,.6)` and inset `0 1px 3px rgba(0,0,0,.8)`; build had inset `0 1px 0 rgba(255,255,255,.2)`. Chip 26 high, padding 7/10/6/10, gap 6, text 13: equal. Figma centres the row in 346 x 36; the Gallery part left-aligns it. | Radius and shadow **fixed**. Alignment: the Gallery part keeps left alignment (the bar needs left); noted. |
+| `locked-slip` | `270:477` | Lock_Mark "Locked · SHELTER NET" and "Hop 1" are `--print-hop` in Figma, the build used `--print-meta`. Figma 173.3 high includes a two-row meta (39.3), a two-line body and the "Pass it on" row (43.5); the Gallery shows neither the action nor Figma's sample text, and the slip is wider, so it measures 91.4. | Colour **fixed**. Height: not a build error (the extra rows are fixture content). Open: the fixture shows no Pass it on action. |
+| `locked-no-key-slip` | `270:540` | Meta "Locked" is `--print-hop` in Figma (build `--print-meta`; fixed). Redaction bars: Figma dashes `#c9c8c2`; the build mix is 30% of `--print-meta` over paper, which computes to about `#c9c9c7`: matched (the earlier 25% concern does not apply, the CSS already uses 30%). Figma 221.0 includes the "Pass it on" row (43.5) and a three-line note; the build slip carries the action in the Gallery (186.97 measured, wider slip, two-line note). Meta order differs: Figma "Heard, Hop 1, Locked, room, time"; build "Locked, via N hops, time". | Colour fixed. Heights explained by content and width. Meta order follows the earlier Heard slip design: open. |
+| `group-screen-12` | `254:2` | The Gallery device showed no group bar. Tape order was Sent over Heard; Figma has the Locked Heard slip on top. Figma also shows a typed draft, quick keys, SOS, the CONNECT readout and "Locked message" on the scope. | Bar mounted (`showGroupKeyBar`) and tape order **fixed**. Bar words line added (open item 3): measured at 390 x 844, bar 304 x 118 at (43, 686.7), name y 704.5, words y 719.5, text width 166.6 (167 in Figma) with the line cut by the ellipsis (scroll width 242). Draft, quick keys, SOS, ghost text: fixture stand-in, left (as for States 04 to 08). Figma bar here is the no-switch form; the build shows `318:21` with the switch (source map: live uses `318:21`): open. |
+| `group-screen-13` | `255:2` | Gallery device had no group bar (Figma: Open bar). Figma shows a draft, quick keys, SOS, a Heard slip below and "Pass it on" on the no-key slip; none in the fixture. | Open bar **fixed**. The rest is fixture content. |
+
+Slot heights in the live Device (76 and 140) were not re-measured in Figma this pass; the Figma frame heights (1539.21 and 1608.26) are not reproduced by the Gallery (it has no quick keys, SOS or draft), so the totals are not comparable.
+
+### Strings against `copy.group` (nodes of the task)
+
+| Node | Result |
+|---|---|
+| `270:170`, `270:172` (key open) | Matched `copy.group` (`openText1Lead`, `openText1Rest`, `openText2`). |
+| `270:194` / create paragraph | Matched `honesty1`. `honesty2` is extra (requirement 15). |
+| `270:284`, `270:295` (offer) | Matched at task 10.1 (`textLead`, `textStrong`, `textRest`, `locked`), also the title and both keys. `textStrong` is now a product-owner override, see "Product-owner overrides of Figma text" below. |
+| `270:179` kicker, titles of `270:205`, `270:244`, `270:269` | Seen in screenshots: "Group key", "Lock your messages", "Name your group", "Share the key", "Join a group" match `copy.group.sheet`. |
+| `270:244` / `270:269` body paragraphs | Differ from the build; exceptions (QR, scan copy, drafted copy wins). Not changed. |
+| `318:3`, `318:7` | "Locked" read in `318:2`'s design context; "Open" not read; `copy.group.mode` has both. Matched for Locked, Open not verified. |
+| `270:375` text | Not read as text; bar copy "Locked ·" see above. |
+| `270:302` | Matched. |
+| `270:375`, `270:179` texts not mentioned above | No `copy.ts` change was made: no verified difference outside the exceptions. |
+
+### Approved exceptions (requirement 18.7)
+
+- Group code card `270:421` and the QR code are left out, so `key-share` and `group-screen-09` have no card and no "scan this code" copy.
+- "Scan code" is not built in `key-join` and `group-screen-10`.
+- Sheet text that differs from the drafted copy (create honesty texts, share and join paragraphs): the drafted copy wins.
+- Slot heights 76 and 140; the live Locked bar is `318:21`, `270:375` is Gallery only.
+- Earlier exceptions stand (title deboss, channel key ticks, system slip ink `--print-system`).
+
+### Product-owner overrides of Figma text (crypto copy review, task 7.2 follow-up)
+
+These strings were compared with Figma in task 10.1. The product owner's wording now differs on purpose. Figma is not changed; the code is the source of truth for these lines.
+
+| Node | String | Now |
+|---|---|---|
+| `270:269` area (Key join sheet body) | `join.body` | "Ask someone in the group to tap Share, then Play key screech. This phone will listen for it." |
+| `270:284` (Key offer text, bold middle part) | `offer.textStrong` | "Check that these four words match the other phone" (`textLead` and `textRest` unchanged) |
+| Key create sheet reason line (`270:205`, the name field reasons) | `create.reasonLong` | "That name is too long. Try a shorter one." |
+
+### Fixes made in this task
+
+- `CheckWords.css`: chip radius 8, shadow `--shadow-recess-5` plus `--shadow-raised-1`.
+- `KeySheets.css`: no glass strip behind the words; centred row (Figma `270:285`). Tests updated (`KeySheets.test.ts`, `contrast.test.ts`).
+- `GroupKeyBar.css`: radial display fill (`318:22`, `318:61`).
+- `tokens.css`, `ModeSwitch.css`: `--switch-thumb-shadow-mode` with the -3px spread; Channel switch untouched.
+- `Slip.tsx`: Lock_Mark and the "Locked" meta use `--print-hop` (`Slip.test.ts` updated).
+- Follow-up to 10.1: `GroupKeyBar.tsx` / `.css` and `copy.group.bar.wordsLine` print the bar words as one grey text line "Locked · WORD WORD WORD WORD" (open item 3); `GroupKeyBar.test.ts`, `gallery-only.test.ts`, `contrast.test.ts`, `e2e/gallery.spec.ts` updated. Second pass: the words line wraps (`min-height: 32px`, no ellipsis) and the 8 px offset is gone; `GroupKeyBar.test.ts` and `e2e/gallery.spec.ts` (measurements) updated.
+- `gallery.ts`: `group-screen-12` shows the bar and prints Heard above Sent; `group-screen-13` shows the Open bar.
+
+Checks: `npx vitest run src/ui` 59 files, 754 tests pass; typecheck passes; Biome 0 errors (7 existing warnings); `e2e/gallery.spec.ts`, `group.spec.ts`, `group-join.spec.ts` 56 passed.
+
+### Open items (requirement 18.8)
+
+1. **Mode_Switch_Failure_Text placement.** Not in any Figma variant, so it cannot be compared. The build puts it between the label and the track (right-aligned, up to two lines). Open.
+2. **Thumb shadow spread.** Fixed for the Mode switch; the Channel switch is correct without it. Closed, listed as the task asked.
+3. ~~Bar words~~ **Resolved.** Figma `270:375`, `318:21` (and the text `270:371`, `318:30`) print "Locked · YARROW LANTERN JADE CIRRUS" in `--ink-on-glass`, IBM Plex Mono Regular 11.5 / 15.525, under the phosphor name. Held open `318:39` has no words line. The bar now prints `copy.group.bar.wordsLine(words)` as a wrapping text line (class `group-key-words`, upper case, U+00B7 separator, nothing for fewer than four words); the accessible name `copy.group.bar.checkWords` is kept on that line (`role="img"`). The Sheets keep the chips. Figma geometry (metadata): display 66 high, Container at x 44, y 9.5, 166.6 x 47 = name 15 (y 0) + words box 32 (y 15, text 167 wide, left aligned, line-height 15.525, `word-break: break-word`, wraps to two lines). The build wraps at word boundaries (`white-space: normal`, `min-height: 32px`, no ellipsis, no overflow clipping, no fixed height). Measured at 390 x 844 (Playwright, bar pinned to 304): before, one line, name y 17.7 and words y 32.7 in the display (8 px low); after, name y 9.5, words y 24.5, words box 166.6 x 32, bar 118 (with switch) and 66.05 (Gallery-only), same as Figma. Longest case (the four longest WORD_LIST words, 8 letters: "Locked · ABSTRACT ACCIDENT ACOUSTIC ANNOUNCE"): about 24 characters fit per line, so it needs three lines (46.6 px), not two; nothing is cut, the block (15 + 46.6 = 61.6 px) stays inside the 66 px display (name y 2.2, bottom 63.8), and the bar heights do not change. Held open has no words line.
+   Contrast of the line: `--ink-on-glass` on `--glass` / `--glass-hi`, the pair already tested for the bar status line in `contrast.test.ts`, passes at 4.5:1 or more in both modes.
+4. Create sheet order and length (376 against 294).
+5. Join sheet: Back as a link under Scan code and Listen; build uses Back as the secondary key.
+6. Held-open name case (Figma sample upper case).
+7. Locked slip fixtures show no "Pass it on" action; meta order and hop wording follow the Heard slip, not Figma's "Hop N" row.
+8. Group screens 12 and 13: no draft, quick keys, SOS or ghost text; screen 12's Figma bar has no switch.
+9. `group-screen-07` to `11` frames and the slot heights 76 / 140 in the live Device were not compared against the docked Figma frames.
+10. Figma screenshots at 2x were not available (tool returns natural size).
+11. Mode switch `318:14` and the Open label `318:7` were not fetched.

@@ -6,7 +6,17 @@ export type NoticeKey =
   | "mic-again"
   | "listening-open"
   | "unreadable"
-  | "relay-failed";
+  | "relay-failed"
+  | "key-offer"
+  | "key-offer-bad"
+  | "key-offer-same"
+  | "joined"
+  | "left"
+  | "key-not-saved"
+  | "key-may-be-cleared"
+  | "key-gone"
+  | "key-store-corrected"
+  | "send-failed";
 
 /** Routing facts of a heard frame, kept in memory only and never persisted. */
 export interface RelayMeta {
@@ -25,6 +35,8 @@ export type Slip =
       readonly bytes: number;
       readonly mode: ProfileId;
       readonly airtimeMs: number;
+      /** Group_Name the message was sealed under; absent for an open send. */
+      readonly group?: string;
     }
   | {
       readonly kind: "heard";
@@ -37,24 +49,45 @@ export type Slip =
       readonly passedOn?: true;
     }
   | {
+      /** A sealed TEXT message this phone opened. */
+      readonly kind: "locked";
+      readonly id: string;
+      readonly at: number;
+      readonly text: string;
+      readonly bytes: number;
+      readonly hop: number;
+      /** Group_Name of the key that opened it. */
+      readonly group: string;
+      readonly relay?: RelayMeta;
+      readonly passedOn?: true;
+    }
+  | {
+      /** A sealed TEXT message this phone could not open. Holds no text. */
+      readonly kind: "locked-no-key";
+      readonly id: string;
+      readonly at: number;
+      readonly hop: number;
+      readonly relay?: RelayMeta;
+      readonly passedOn?: true;
+    }
+  | {
       readonly kind: "system";
       readonly id: string;
       readonly at: number;
       readonly noticeKey: NoticeKey;
+      /** Extra text for the notice, such as the Group_Name of `joined`, `left` or `key-gone`. */
+      readonly detail?: string;
       readonly relay?: RelayMeta;
       readonly passedOn?: true;
     }
   | { readonly kind: "update-ready"; readonly id: string; readonly at: number };
 
-/** Gallery-only slip kinds, rendered by the Slip component but never created by the live app. */
+/**
+ * Gallery-only slip kinds, rendered by the Slip component but never created by the live app.
+ * `locked` and `locked-no-key` are live kinds of `Slip` since the crypto spec.
+ */
 export interface GallerySlip {
-  readonly kind:
-    | "relayed"
-    | "sos"
-    | "locked"
-    | "locked-no-key"
-    | "location"
-    | "safe";
+  readonly kind: "relayed" | "sos" | "location" | "safe";
   readonly id: string;
   readonly at: number;
   readonly text?: string;

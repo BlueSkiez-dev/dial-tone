@@ -8,8 +8,8 @@
   width: 100%;
   height: 69.992px;
   border-radius: var(--radius-15);
-  background: linear-gradient(to bottom, var(--plate-lo), var(--plate));
-  filter: drop-shadow(0 1px 0 rgba(255, 255, 255, 0.75));
+  background: var(--switch-track-fill);
+  filter: drop-shadow(var(--shadow-raised-3));
   cursor: pointer;
   user-select: none;
   -webkit-tap-highlight-color: transparent;
@@ -19,7 +19,7 @@
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.3);
+  box-shadow: var(--switch-track-inset);
   pointer-events: none;
 }
 .channel-switch:focus-visible {
@@ -34,17 +34,8 @@
   width: var(--channel-key);
   height: 60px;
   border-radius: var(--radius-11);
-  background: linear-gradient(
-    to bottom,
-    var(--cap-hi),
-    var(--cap) 60%,
-    var(--cap-lo)
-  );
-  box-shadow:
-    var(--shadow-edge-light),
-    inset 0 -2px 0 rgba(0, 0, 0, 0.08),
-    0 1px 1px rgba(0, 0, 0, 0.28),
-    0 5px 9px rgba(0, 0, 0, 0.32);
+  background: var(--switch-thumb-fill);
+  box-shadow: var(--switch-thumb-shadow);
   /* The spring: overshoot, then settle. Dropped under reduced motion below. */
   transition: transform 340ms cubic-bezier(0.34, 1.56, 0.64, 1);
   pointer-events: none;

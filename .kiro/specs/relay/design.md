@@ -24,7 +24,7 @@ Decisions in this design:
 | Relay metadata on a slip | Optional `relay?: { hop, ttl, multi, keyOffer }`, in memory only | Lets the Tape decide without the wire (4.12, 4.14). Stripped by `persist.ts` on write, so a reloaded un-passed slip shows no action and no reason line (4.6). |
 | Restart outcome | `relayView` returns `{ kind: "none" }` when the slip has no `relay` meta or no Held_Wire. The `restart` reason key and the `copy.relay.endRestart` string are removed. | Smallest change: `none` already renders nothing, so `Slip.tsx` needs no new branch, and the reason union loses one member instead of gaining a `hidden` kind. An unreadable notice with `none` prints `copy.relay.unreadable.text` ("Can’t read this message.") with no reason line. `endRestart` has no other user, so it is deleted (4.6). |
 | Slip button hit area | `.slip-button::after` carries `min-width: 44px` and `min-height: 44px` and is centred on the button | The current overlay uses `inset: -7px -4px`, so its width follows the label. A minimum on the overlay gives every slip action button a 44 by 44 px hit area whatever the label length, without changing the look (4.9). |
-| `passedOn` on a slip | Optional persisted boolean `passedOn?: true` on Heard and System slips | The only relay datum that is stored (3.10, 3.11). A reloaded slip with `passedOn: true` shows "Passed on" only if `relayView` treats it as relayable, that is a `heard` slip or a System slip with `noticeKey: "unreadable"` (4.17). Every other System slip (for example `mic-again`) shows nothing, because `relayView` returns `none` for it whatever `passedOn` is. It is not binary data, so `ui-shell` 16.5 holds. |
+| `passedOn` on a slip | Optional persisted boolean `passedOn?: true` on Heard and System slips | The only relay datum that is stored (3.10, 3.11). A reloaded slip with `passedOn: true` shows "Passed on" only if `relayView` treats it as relayable, that is a `heard` slip or a System slip with `noticeKey: "unreadable"` (4.17), and after `crypto` also a `locked` or `locked-no-key` slip (see "Amendments from crypto"). Every other System slip (for example `mic-again`) shows nothing, because `relayView` returns `none` for it whatever `passedOn` is. It is not binary data, so `ui-shell` 16.5 holds. |
 | Pass-on channel | The channel selected at tap time | `UiTransport.send` already plays on `transport.profile`, which the Controller keeps equal to `state.channel`. |
 | "You can still pass it on" | Chosen from the `relayView` result, not from the frame | The text is shown if and only if the Pass_On_Action is shown (4.16). One source of truth makes a contradiction impossible. |
 
@@ -161,6 +161,7 @@ export function receiveFrame(
 - Single-frame (`total` = 1) cases:
   - Unencrypted TEXT: the Heard slip gets `relay: { hop, ttl, multi: false, keyOffer: false }`.
   - Any other type or an encrypted frame: a System slip with `noticeKey: "unreadable"` and `relay: { hop, ttl, multi: false, keyOffer: type === KEY_OFFER }`. It carries no text and no type name (4.13). The one use of the type is the `keyOffer` flag, which selects the KEY_OFFER reason (4.14). This replaces the `unsupported` notice for single frames only.
+  - Amended by `crypto` Requirement 21: an encrypted TEXT frame prints a `locked` or `locked-no-key` slip (4.3), and a KEY_OFFER prints the `key-offer` System slip (4.14), so neither prints `unreadable` any more. An encrypted frame of any other type keeps the `unreadable` notice. See "Amendments from crypto".
   - `holdsWire` is `canRelay(frame.header)`, so it is false for a KEY_OFFER.
 - Multi-frame (`total` > 1) cases keep today's behavior: an unreadable frame still prints `unsupported` and a completed TEXT message prints one Heard slip, now with `relay: { hop, ttl, multi: true, keyOffer: false }`. `holdsWire` is false.
 - `ownEcho` and duplicates return `slip: null`, `holdsWire: false`, state unchanged, as today.
@@ -219,7 +220,7 @@ export function relayView(
 ): SlipRelayView;
 ```
 
-Decision order for a `heard` slip or an `unreadable` System slip (anything else returns `none`):
+Decision order for a `heard` slip or an `unreadable` System slip (anything else returns `none`; `crypto` adds the `locked`, `locked-no-key` and `key-offer` kinds, see "Amendments from crypto"):
 
 | # | Condition | Result | Requirement |
 |---|---|---|---|
@@ -234,7 +235,7 @@ Decision order for a `heard` slip or an `unreadable` System slip (anything else 
 
 Rows 3 to 6 follow the `checkRelay` order (MULTI_FRAME, NOT_RELAYED_TYPE, NO_HOPS_LEFT, HOP_LIMIT). Row 7 comes after rows 3 to 6 so that a KEY_OFFER, which is never held, still shows the KEY_OFFER reason while its relay meta is in memory. Rows 2 and 7 are the restart case: the slip shows no action and no reason line. There is no `restart` reason key and no restart copy string. Reason text lives in `copy.ts`.
 
-`Slip.tsx` picks the text of an unreadable notice from this result: if `kind` is `action` it prints `copy.relay.unreadable.textRelayable` ("Can’t read this message. You can still pass it on."), and in every other case it prints `copy.relay.unreadable.text` ("Can’t read this message.") followed by the reason line. For `none` there is no reason line, so a reloaded unreadable notice shows only "Can’t read this message." (4.6). So "You can still pass it on" appears if and only if the action appears (4.16), and a notice with ttl 0 shows only the no-hops reason (4.15). A disabled action still counts as shown.
+`Slip.tsx` picks the text of an unreadable notice from this result: if `kind` is `action` it prints `copy.relay.unreadable.textRelayable` ("Can’t read this message. You can still pass it on."), and in every other case it prints `copy.relay.unreadable.text` ("Can’t read this message.") followed by the reason line. For `none` there is no reason line, so a reloaded unreadable notice shows only "Can’t read this message." (4.6). So "You can still pass it on" appears if and only if the action appears (4.16), and a notice with ttl 0 shows only the no-hops reason (4.15). A disabled action still counts as shown. A `locked-no-key` slip follows the same rule with its own two texts (4.16, see "Amendments from crypto").
 
 ### `src/ui/controller.ts` (changes)
 
@@ -468,7 +469,7 @@ For any message text within the Well_Limit, any channel, and any send outcome, d
 |---|---|---|
 | Held_Wire fails `decodeFrame` or has `BAD_CRC` | `relayWire` returns the decode error and no bytes. The Controller sends nothing and prints a `relay-failed` notice. Cannot happen for a wire that was decoded when it was heard, unless memory is corrupted. | 2.6 |
 | Frame refused by the rule | `relayWire` returns `MULTI_FRAME`, `NOT_RELAYED_TYPE`, `NO_HOPS_LEFT` or `HOP_LIMIT`. The slip shows the End_Of_Line_Reason and no action. | 1.2 to 1.5, 4.4, 4.5, 4.7, 4.14 |
-| KEY_OFFER heard | A System `unreadable` slip with the reason "Group keys can’t be passed on. Join in the same room." No wire is held and nothing can be sent. | 1.3, 4.14, 6.9 |
+| KEY_OFFER heard | The `key-offer` System slip of `crypto` Requirement 5.4 (no Heard slip, no `unreadable` notice) with the reason "Group keys can’t be passed on. Join in the same room." No wire is held and nothing can be sent. | 1.3, 4.14, 6.9 |
 | `passOn` reached for a refused frame (a stale tap) | Returns without sending and without a notice. | 6.9 |
 | Slip has no Held_Wire (after a reload, or dropped) | `relayView` returns `none`. No action and no reason line. An unreadable notice shows only "Can’t read this message." | 4.6 |
 | Stored `passedOn` is not the boolean `true` | Loaded as not passed on. The slip is kept. | 3.10 |
@@ -533,6 +534,19 @@ Generators for Properties 1 to 9 reuse the `frameArb` shape from `frame-patch.pr
 
 Real audio of a relayed frame across two phones is not simulated beyond the slow modem test. Radio, walkie-talkie and internet calls are not claimed and not tested (7.4).
 
+## Amendments from crypto
+
+`crypto` Requirement 21 changes the relay requirements in place, with no renumbering. The code changes are specified in the `crypto` design (section 6, `commitSealed` and the `relay-view.ts` change) and built by `crypto` tasks 6.6 and 6.9. This design keeps its sections, decisions and property numbers, and reads them with these changes:
+
+1. **Heard_Slip has four kinds (21.1).** A received TEXT slip, an Unreadable_Notice, a Locked_Slip (`locked`) and a Locked_No_Key_Slip (`locked-no-key`). The rules of 3.9, 3.10, 4.1, 4.2, 4.4 to 4.10, 4.12, 4.17, 5.1 to 5.4 and 8.4 apply to both locked kinds: they carry `relay` meta and `passedOn`, `holdsWire` is `canRelay(frame.header)`, and they use the `relayView` decision table above. The `key-offer` System slip is not a Heard_Slip.
+2. **Encrypted TEXT (21.2, 4.3).** A single-frame TEXT frame with the encrypted flag set prints a `locked` slip when `openBody` opens it, and a `locked-no-key` slip when no Active_Group exists or `openBody` returns an error. Neither prints `unreadable`. The `locked-no-key` slip carries the Pass_On_Action if and only if the frame is a Relayable_Frame.
+3. **Encrypted frames of other types (21.6).** They keep the `unreadable` notice of 4.3, with the Pass_On_Action if and only if the frame is a Relayable_Frame, as `crypto` Requirement 10.7 states.
+4. **KEY_OFFER (21.3, 21.7, 4.13, 4.14, 4.17).** A KEY_OFFER prints no Heard_Slip and no `unreadable` notice. It prints the `key-offer` System slip of `crypto` Requirement 5.4 with `relay` meta (`keyOffer: true`), so `relayView` gives it `reason key-offer` while the meta is in memory, and `none` after a reload. It never gets `action` or `passed`, for every hop and ttl from 0 to 15, also when a stored `passedOn` is true. It is the only System slip, apart from `unreadable`, that shows an End_Of_Line_Reason.
+5. **Locked_No_Key_Slip text (21.8, 4.15, 4.16).** `Slip.tsx` prints the full Figma `270:540` text (`copy.slip.lockedNoKey`, which includes "You can still pass it on") only when `relayView` returns `action`. In every other case it prints `copy.slip.lockedNoKeyShort` ("Locked with a group key you don’t have.") followed by the reason line, if any. With ttl 0 that is the no-hops reason. A reloaded slip with no Held_Wire gets `none` and shows only the short text.
+6. **Forward note and AAD (21.4, 21.5).** The AAD is the 10 bytes of `aadFor` (message ID, type and `total`). Hop and ttl stay outside the AAD and the ciphertext, and relays never re-encrypt. Requirements 2.9 and 9.11 and Property 3 are unchanged. Open item 2 below is settled.
+
+Properties 13, 14 and 18 keep their numbers. The `crypto` tasks extend their tests: Property 13 no longer expects `unreadable` for encrypted TEXT or KEY_OFFER, and Properties 14 and 18 include the `locked`, `locked-no-key` and `key-offer` kinds.
+
 ## Settled decisions
 
 These were open in the first draft and are now fixed by the revised requirements.
@@ -549,7 +563,7 @@ These were open in the first draft and are now fixed by the revised requirements
 ## Open items
 
 1. **Frames with no slip of their own.** SOS, LOCATION and SAFE currently get only the generic Unreadable_Notice. Whether those types get their own slips with a Pass_On_Action belongs to the specs for those types. The minimal rule stands until then.
-2. **The `crypto` spec must restate** that `ttl` and `hop` stay outside the AAD and the ciphertext, that only the message ID and type are authenticated, and that relays never re-encrypt. Property 3 checks the current `aadFor` and `ivFor` and will fail if that changes.
+2. **AAD and re-encryption (settled by `crypto` Requirement 21.5).** The `crypto` spec restates the relay rules in its Requirements 9.8, 17.3 and 17.5: `ttl` and `hop` stay outside the AAD and the ciphertext, the frame index is bound through `ivFor`, and relays re-broadcast the original ciphertext and never re-encrypt. The AAD also covers `total`: it is the 10 bytes of `aadFor` (message ID, type and `total`), as the requirements "Forward note for the crypto spec" states (`crypto` Requirement 21.4). Property 3 checks the current `aadFor` and `ivFor` and will fail if that changes.
 3. **Copy review.** The strings under `copy.relay`, the notice titles and the KEY_OFFER reason are first drafts.
 4. **Multi-frame relaying.** It needs a rule for passing a whole set and the partial-set case. A later spec owns it.
 5. **`canRelay` and arbitrary bytes (9.17).** `canRelay` takes header numbers, not bytes. The no-throw property for byte arrays runs through `relayWire` and through `decodeFrame` followed by `canRelay`. Confirm that this meets the intent of 9.17.

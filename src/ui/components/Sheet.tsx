@@ -11,6 +11,13 @@ export interface SheetButton {
    * (requirement 12.9: the secondary button closes the Sheet).
    */
   closes?: boolean;
+  /**
+   * Disabled: keeps its label and its place in the focus order (`aria-disabled`, not the
+   * native attribute, so the reason stays reachable) and ignores activation.
+   */
+  disabled?: boolean;
+  /** Ids of the visible texts that explain the state, for `aria-describedby`. */
+  describedBy?: string;
 }
 
 export interface SheetProps {
@@ -33,6 +40,14 @@ export interface SheetProps {
   step?: 1 | 2 | 3;
   /** Name for the Figma type, used by the Gallery and tests (`data-sheet`). */
   type?: string;
+  /** Which button takes the focus when the Sheet opens. Default the primary button. */
+  initialFocus?: "primary" | "secondary" | "field";
+  /** When this value changes while open, the focus moves to `initialFocus` again. */
+  focusKey?: string;
+  /** A tap on the scrim calls `onClose`, the same path as Escape. Default false. */
+  scrimCloses?: boolean;
+  /** Controls under the button row, e.g. a link. */
+  footer?: ComponentChildren;
 }
 
 /**
@@ -51,6 +66,26 @@ export function nextTrapIndex(
 }
 
 const FOCUSABLE = "button, [href], input, select, textarea, [tabindex]";
+
+/**
+ * What a press of a Sheet button does. Pure, so tests can follow the path without a DOM.
+ * Pass `onClose` for the secondary button: it closes after `onClick` unless `closes` is
+ * false. A disabled button does nothing.
+ */
+export function pressButton(
+  button: SheetButton | undefined,
+  onClose?: () => void,
+): void {
+  if (!button || button.disabled) return;
+  button.onClick?.();
+  if (onClose && button.closes !== false) onClose();
+}
+
+const INITIAL_FOCUS = {
+  primary: ".sheet-button-primary",
+  secondary: ".sheet-button-secondary",
+  field: "input",
+} as const;
 
 function focusables(root: HTMLElement): HTMLElement[] {
   return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
@@ -76,22 +111,32 @@ export function Sheet(props: SheetProps) {
     onClose,
     step,
     type,
+    initialFocus = "primary",
+    focusKey,
+    scrimCloses = false,
+    footer,
   } = props;
   const panel = useRef<HTMLDivElement>(null);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
 
   useEffect(() => {
-    const el = panel.current;
-    if (!el) return;
     const previous = document.activeElement as HTMLElement | null;
-    // Start on the primary button (the last control), as the safest default.
-    const items = focusables(el);
-    (items[items.length - 1] ?? el).focus();
     return () => {
       if (previous && typeof previous.focus === "function") previous.focus();
     };
   }, []);
+
+  // Runs after the effect above, so `previous` is the element outside the Sheet.
+  // Refocus only when the Sheet opens or `focusKey` changes.
+  useEffect(() => {
+    const el = panel.current;
+    if (!el) return;
+    // Default: the primary button, as the safest start.
+    const target = el.querySelector<HTMLElement>(INITIAL_FOCUS[initialFocus]);
+    const items = focusables(el);
+    (target ?? items[items.length - 1] ?? el).focus();
+  }, [focusKey]);
 
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key === "Escape") {
@@ -113,14 +158,17 @@ export function Sheet(props: SheetProps) {
     (items[next] ?? el).focus();
   };
 
-  const onSecondary = () => {
-    secondary?.onClick?.();
-    if (secondary && secondary.closes !== false) onClose();
-  };
+  const onSecondary = () => pressButton(secondary, onClose);
+  const onPrimary = () => pressButton(primary);
 
   return (
     <div class="sheet-layer">
-      <div class="sheet-scrim" aria-hidden="true" />
+      {/* Decorative scrim; Escape on the dialog is the keyboard path. */}
+      <div
+        class="sheet-scrim"
+        aria-hidden="true"
+        onClick={scrimCloses ? () => closeRef.current() : undefined}
+      />
       <div
         ref={panel}
         class="sheet"
@@ -153,6 +201,8 @@ export function Sheet(props: SheetProps) {
               <button
                 type="button"
                 class="sheet-button sheet-button-secondary"
+                aria-disabled={secondary.disabled ? "true" : undefined}
+                aria-describedby={secondary.describedBy}
                 onClick={onSecondary}
               >
                 {secondary.label}
@@ -161,11 +211,14 @@ export function Sheet(props: SheetProps) {
             <button
               type="button"
               class="sheet-button sheet-button-primary"
-              onClick={() => primary.onClick?.()}
+              aria-disabled={primary.disabled ? "true" : undefined}
+              aria-describedby={primary.describedBy}
+              onClick={onPrimary}
             >
               {primary.label}
             </button>
           </div>
+          {footer}
           {step ? (
             <div class="sheet-dots" aria-hidden="true">
               {[1, 2, 3].map((n) => (

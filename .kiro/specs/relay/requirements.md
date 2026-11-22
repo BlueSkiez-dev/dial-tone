@@ -24,7 +24,12 @@ Scope:
 
 ### Forward note for the crypto spec
 
-The `crypto` spec must keep `ttl` and `hop` outside the encrypted and authenticated part of a frame. They must never be in the AAD or in the ciphertext. Only the message ID and the type may be authenticated as AAD (per the byte-budget steering). Then a relay that holds no key can carry an encrypted message (such as an encrypted TEXT) it cannot read, and the receiver's authentication check still passes, because the relay changes only bytes that the check does not cover. Relays re-broadcast the original ciphertext and never re-encrypt. The group key itself travels only in a KEY_OFFER, which a relay never passes on. Requirement 2.9 pins this from the relay side.
+The `crypto` spec keeps three rules, as its Requirements 17.3 and 17.5 state (amended by `crypto` Requirement 21.4):
+1. The AAD is the 10 bytes of `aadFor`: the message ID, the type and `total`.
+2. `hop` and `ttl` stay outside both the AAD and the ciphertext, and the frame index is bound through `ivFor`.
+3. Relays re-broadcast the original ciphertext and never re-encrypt.
+
+Then a relay that holds no key can carry an encrypted message (such as an encrypted TEXT) it cannot read, and the receiver's authentication check still passes, because the relay changes only the routing byte and the CRC trailer, which the check does not cover. The group key itself travels only in a KEY_OFFER, which a relay never passes on. Requirement 2.9 pins this from the relay side.
 
 Assumptions (accepted at review):
 1. Pass-on keeps the wire bytes (Held_Wire) of a heard frame in memory for the current session only. `ui-shell` requirement 16.5 forbids storing binary data, so the Held_Wire is never stored. The boolean `passedOn` on the slip is not binary data and IS persisted with the slip. After a reload, a slip that was passed on shows "Passed on", and a slip that was not passed on shows no Pass it on action and no reason line.
@@ -36,8 +41,8 @@ Assumptions (accepted at review):
 
 - **Relay**: The pure module `src/protocol/relay.ts` that decides whether a heard frame may be passed on and produces the wire bytes to re-play. It imports nothing from `src/audio` or `src/ui`. It is body-blind (see the Introduction). It may read the header fields `type`, `total`, hop and TTL, and never the body or the encrypted flag, for a decision.
 - **Relay_State**: The in-memory record of message keys this phone has heard, passed on or sent, with its cap. It holds no binary data and is never persisted.
-- **Heard_Slip**: A Tape slip that the app prints for a received single-frame frame and that can carry the Pass_On_Action. It is either a received TEXT message slip printed by `receiveFrame`, or an Unreadable_Notice.
-- **Unreadable_Notice**: A Tape notice slip that the app prints for a received single-frame frame whose body this phone cannot read (for example an encrypted frame, which the live app prints as an "unsupported" notice today, or a frame of a type the app does not show). It carries no body text.
+- **Heard_Slip**: A Tape slip that the app prints for a received single-frame frame and that can carry the Pass_On_Action. It is exactly one of four slip kinds: a received TEXT message slip printed by `receiveFrame`, an Unreadable_Notice, a Locked_Slip or a Locked_No_Key_Slip. Requirements 3.9, 3.10, 4.1, 4.2, 4.4 to 4.10, 4.12, 4.17, 5.1 to 5.4 and 8.4 therefore apply to the Locked_Slip and the Locked_No_Key_Slip. The `key-offer` System_Slip of `crypto` Requirement 5.4 is not a Heard_Slip (amended by `crypto` Requirement 21.1).
+- **Unreadable_Notice**: A Tape notice slip that the app prints for a received single-frame frame whose body this phone cannot read (for example a frame with the encrypted flag set and a type other than TEXT, or a frame of a type the app does not show). It carries no body text. A frame with the encrypted flag set and a type other than TEXT keeps the Unreadable_Notice of Requirement 4.3, with the Pass_On_Action if and only if the frame is a Relayable_Frame, as `crypto` Requirement 10.7 states. A TEXT frame with the encrypted flag set prints a Locked_Slip or a Locked_No_Key_Slip instead (Requirement 4.3), and a KEY_OFFER prints the `key-offer` System_Slip instead (Requirement 4.14) (amended by `crypto` Requirement 21.6).
 - **Not_Relayed_Type**: The message type KEY_OFFER (type value 4), which a relay never passes on. It is recognised by the `type` field in the frame header only.
 - **Passed_On_Flag**: The boolean `passedOn` stored on a Heard_Slip. It is true after the user passes the message on. It is the only relay datum persisted with a slip.
 - **Pass_On_Action**: The "Pass it on → hop N" button on a Heard_Slip.
@@ -50,7 +55,8 @@ Assumptions (accepted at review):
 - **Patched_Wire**: The bytes returned by `patchRouting(heldWire, hop + 1, ttl - 1)`.
 - **End_Of_Line_Reason**: The plain-language text on a Heard_Slip that has no hops left or cannot be passed on.
 - **SEEN_MAX**: The cap of the Relay_State, 256 Message_Keys.
-- **UiTransport**, **Tape**, **Slip**, **Well_Limit**: As defined in `ui-shell`.
+- **UiTransport**, **Tape**, **Slip**, **System_Slip**, **Well_Limit**: As defined in `ui-shell`.
+- **Locked_Slip**, **Locked_No_Key_Slip**, **Active_Group**: As defined in `crypto`. `openBody` is the Group_Cipher function of `crypto` Requirement 9.
 
 ## Requirements
 
@@ -116,7 +122,7 @@ Assumptions (accepted at review):
 
 1. WHEN the app receives a Relayable_Frame that is not an own echo and not a duplicate, THE app SHALL keep its Held_Wire in memory next to a Heard_Slip, whatever the encrypted flag of the frame is.
 2. WHEN a Heard_Slip is for a Relayable_Frame, its Held_Wire is available and its Passed_On_Flag is false, THE Tape SHALL show the Pass_On_Action with the label "Pass it on → hop N", where N is Hop_Count plus 1.
-3. WHEN a received frame is a single-frame message that is not a KEY_OFFER, whose body this phone cannot read and whose Hops_Left is at least 1 and Hop_Count is below 15, THE app SHALL print an Unreadable_Notice with the Pass_On_Action and the text "Can’t read this message. You can still pass it on."
+3. WHEN a received frame is a single-frame message that is not a KEY_OFFER and not a TEXT frame with the encrypted flag set, whose body this phone cannot read and whose Hops_Left is at least 1 and Hop_Count is below 15, THE app SHALL print an Unreadable_Notice with the Pass_On_Action and the text "Can’t read this message. You can still pass it on." IF a received single-frame frame of type TEXT has the encrypted flag set AND either no Active_Group exists or `openBody` returns an error, THEN THE app SHALL print one Locked_No_Key_Slip instead of an Unreadable_Notice, and that slip SHALL carry the Pass_On_Action if and only if the frame is a Relayable_Frame. WHEN `openBody` opens a single-frame frame of type TEXT with the encrypted flag set, THE app SHALL print the Locked_Slip of `crypto` Requirement 10.2 and SHALL print no Unreadable_Notice for it (amended by `crypto` Requirement 21.2).
 4. IF a Heard_Slip is for a frame with Hops_Left of 0, THEN THE Tape SHALL show no Pass_On_Action and SHALL show the End_Of_Line_Reason "End of the line. This message has no hops left to pass on."
 5. IF a Heard_Slip is for a frame with Hop_Count of 15 and Hops_Left of at least 1, THEN THE Tape SHALL show no Pass_On_Action and SHALL show the End_Of_Line_Reason "End of the line. This message has gone as far as it can."
 6. IF a Heard_Slip has no Held_Wire (loaded from storage after a reload) and its Passed_On_Flag is false, THEN THE Tape SHALL show no Pass_On_Action and SHALL show no End_Of_Line_Reason, and an Unreadable_Notice in that case SHALL show only the text "Can’t read this message.". The relay metadata is kept in memory only (criterion 12), so after a reload this holds whatever Hops_Left, Hop_Count, `total` and type the frame had.
@@ -126,11 +132,11 @@ Assumptions (accepted at review):
 10. WHEN the user passes a message on, THE Heard_Slip SHALL show the text "Passed on" in place of the Pass_On_Action, and THE Tape SHALL NOT print a separate Relayed slip.
 11. THE Tape SHALL render the End_Of_Line_Reason and the Unreadable_Notice text as text and never as HTML.
 12. THE Heard_Slip SHALL keep Hops_Left in memory next to Hop_Count, so that criteria 4 to 5 can be decided without the Held_Wire.
-13. THE Unreadable_Notice SHALL show no body bytes and no decoded text, and SHALL show no message type name, except the KEY_OFFER reason of criterion 14, which the relay reads from the header type.
-14. IF a Heard_Slip or Unreadable_Notice is for a KEY_OFFER frame, THEN THE Tape SHALL show no Pass_On_Action, SHALL NOT show the text "You can still pass it on", and SHALL show the End_Of_Line_Reason "Group keys can’t be passed on. Join in the same room."
-15. WHEN an Unreadable_Notice has Hops_Left of 0, THE Tape SHALL show the no-hops-left End_Of_Line_Reason of criterion 4 and SHALL NOT show the text "You can still pass it on".
-16. FOR ALL Unreadable_Notices, THE Tape SHALL show the text "You can still pass it on" if and only if the notice also shows the Pass_On_Action, which holds only when the frame is a Relayable_Frame.
-17. WHEN a Heard_Slip with a Passed_On_Flag of true is loaded from storage after a reload, THE Tape SHALL show "Passed on" and no Pass_On_Action. Any other slip (for example a System slip that is not an Unreadable_Notice, such as `mic-again`) SHALL show neither "Passed on" nor a Pass_On_Action nor an End_Of_Line_Reason, whatever its Passed_On_Flag is.
+13. THE Unreadable_Notice SHALL show no body bytes, no decoded text and no message type name. The KEY_OFFER exception is the `key-offer` System_Slip of criterion 14, whose End_Of_Line_Reason the app selects from the header type; it is not an Unreadable_Notice (amended by `crypto` Requirement 21.7).
+14. IF a received frame has the header type KEY_OFFER, THEN THE Tape SHALL print no Heard_Slip and no Unreadable_Notice for it, AND THE Tape SHALL print the `key-offer` System_Slip of `crypto` Requirement 5.4, in the cases that requirement states, with the End_Of_Line_Reason "Group keys can’t be passed on. Join in the same room.". That slip SHALL show no Pass_On_Action, no "Passed on" and no "You can still pass it on", for every Hops_Left from 0 to 15 and every Hop_Count from 0 to 15 (amended by `crypto` Requirement 21.3).
+15. WHEN an Unreadable_Notice or a Locked_No_Key_Slip has Hops_Left of 0, THE Tape SHALL show the no-hops-left End_Of_Line_Reason of criterion 4 and SHALL NOT show the text "You can still pass it on" (amended by `crypto` Requirement 21.8).
+16. FOR ALL Unreadable_Notices and Locked_No_Key_Slips, THE Tape SHALL show the text "You can still pass it on" if and only if the slip also shows the Pass_On_Action, which holds only when the frame is a Relayable_Frame. A Locked_No_Key_Slip that shows the Pass_On_Action SHALL show the full text of Figma `270:540` ("Locked with a group key you don’t have. You can still pass it on; only phones with the key can read it."). A Locked_No_Key_Slip without the Pass_On_Action SHALL show only "Locked with a group key you don’t have.", plus any End_Of_Line_Reason that criteria 4, 5 or 7 call for. This includes a Locked_No_Key_Slip loaded after a reload with no Held_Wire, which criterion 6 gives no End_Of_Line_Reason (amended by `crypto` Requirement 21.8).
+17. WHEN a Heard_Slip with a Passed_On_Flag of true is loaded from storage after a reload, THE Tape SHALL show "Passed on" and no Pass_On_Action. Among System slips that are not an Unreadable_Notice, the `key-offer` System_Slip of criterion 14 SHALL be the only one that shows an End_Of_Line_Reason. Every other System slip that is not an Unreadable_Notice (for example `mic-again`) SHALL show neither "Passed on" nor a Pass_On_Action nor an End_Of_Line_Reason, whatever its Passed_On_Flag is (amended by `crypto` Requirement 21.7).
 
 ### Requirement 5: Hop count on the slip
 
@@ -227,5 +233,5 @@ Settled:
 Open:
 1. Multi-frame relaying is out of scope. It needs a rule for passing a whole set of frames (and the partial-set case) and is left to a later spec.
 2. Frames the app prints no slip for. Requirement 4.1 keeps a Held_Wire and 4.3 prints an Unreadable_Notice for any unreadable single-frame frame. Whether SOS, LOCATION and SAFE get their own slips with a Pass_On_Action (owned by the specs for those types) or only the generic Unreadable_Notice is not decided here. The minimal rule stands until those specs exist. KEY_OFFER is settled and gets no Pass_On_Action.
-3. The `crypto` spec must keep `ttl` and `hop` outside the AAD and the ciphertext, authenticate only the message ID and type, and never re-encrypt on relay (see "Forward note for the crypto spec"). That spec must restate this as its own criteria.
+3. Settled (by `crypto` Requirement 21.5). The `crypto` spec restates the relay rules in its Requirements 9.8, 17.3 and 17.5: `ttl` and `hop` stay outside the AAD and the ciphertext, the frame index is bound through `ivFor`, and relays re-broadcast the original ciphertext and never re-encrypt. The AAD also covers `total`: it is the 10 bytes of `aadFor` (message ID, type and `total`), as the "Forward note for the crypto spec" states (`crypto` Requirement 21.4).
 4. The Unreadable_Notice and KEY_OFFER reason wording is first-draft copy and needs a copy review.

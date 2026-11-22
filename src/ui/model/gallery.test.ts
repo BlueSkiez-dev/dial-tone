@@ -1,5 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { validGroupNameBytes } from "../../protocol";
+import { WORD_LIST } from "../../protocol/word-list";
 import { draftView } from "./draft";
 import {
   GALLERY_NAMES,
@@ -7,6 +9,7 @@ import {
   isGalleryName,
   SOS_GALLERY_ONLY,
 } from "./gallery";
+import { GROUP_NAME, WORDS } from "./gallery-groups";
 import { listenState, statusView, transmitState } from "./status";
 
 const MAP = readFileSync(
@@ -109,6 +112,28 @@ describe("gallery fixtures", () => {
       noticeKey: "listening-open",
     });
     expect(galleryFixture("beige").state.tape).toEqual(first);
+  });
+
+  it("uses a Valid_Group_Name and check words from the WORD_LIST", () => {
+    expect(validGroupNameBytes(new TextEncoder().encode(GROUP_NAME))).toBe(
+      true,
+    );
+    expect(WORDS).toHaveLength(4);
+    for (const w of WORDS) expect(WORD_LIST).toContain(w);
+    for (const name of GALLERY_NAMES) {
+      const g = galleryFixture(name).extras.group;
+      for (const gr of [g.group, g.offer]) {
+        if (gr === null) continue;
+        expect(validGroupNameBytes(new TextEncoder().encode(gr.name))).toBe(
+          true,
+        );
+        for (const w of gr.checkWords ?? []) expect(WORD_LIST).toContain(w);
+      }
+    }
+  });
+
+  it("has unique names", () => {
+    expect(new Set(GALLERY_NAMES).size).toBe(GALLERY_NAMES.length);
   });
 
   it("calls no storage", () => {

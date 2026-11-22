@@ -15,6 +15,8 @@ export interface TapeProps {
   relay?: (slip: SlipModel) => SlipRelayView | undefined;
   /** Called with the slip id when the Pass it on action is tapped. */
   onPassOn?: (id: string) => void;
+  /** True while an Active_Group exists (from `GroupView` at render): open Heard slips show the Open_Mark. */
+  groupHeld?: boolean;
   onLater?: () => void;
   onRestart?: () => void;
 }
@@ -42,6 +44,7 @@ export function Tape(props: TapeProps) {
             slip={slip}
             fresh={props.freshId === slip.id}
             relay={props.relay?.(slip)}
+            groupHeld={props.groupHeld === true}
             onPassOn={() => props.onPassOn?.(slip.id)}
             onLater={props.onLater}
             onRestart={props.onRestart}

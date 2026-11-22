@@ -47,11 +47,65 @@ const unreadableArb: fc.Arbitrary<Slip> = flagsArb.map(
   }),
 );
 
+const lockedArb: fc.Arbitrary<Slip> = flagsArb.map(
+  ({ relay, passedOn }): Slip => ({
+    kind: "locked",
+    id: "a:0",
+    at: 1,
+    text: "hi",
+    bytes: 2,
+    hop: relay?.hop ?? 0,
+    group: "SHELTER",
+    ...(relay ? { relay } : {}),
+    ...(passedOn ? { passedOn } : {}),
+  }),
+);
+
+const lockedNoKeyArb: fc.Arbitrary<Slip> = flagsArb.map(
+  ({ relay, passedOn }): Slip => ({
+    kind: "locked-no-key",
+    id: "a:0",
+    at: 1,
+    hop: relay?.hop ?? 0,
+    ...(relay ? { relay } : {}),
+    ...(passedOn ? { passedOn } : {}),
+  }),
+);
+
+/** Every Heard_Slip kind (relay 21.1): heard, locked, locked-no-key, unreadable. */
+const heardKindsArb = fc.oneof(
+  heardArb,
+  unreadableArb,
+  lockedArb,
+  lockedNoKeyArb,
+);
+
+/** The `key-offer` System slip, with any meta and a possibly tampered `passedOn`. */
+const keyOfferArb: fc.Arbitrary<Slip> = flagsArb.map(
+  ({ relay, passedOn }): Slip => ({
+    kind: "system",
+    id: "k",
+    at: 1,
+    noticeKey: "key-offer",
+    ...(relay ? { relay } : {}),
+    ...(passedOn ? { passedOn } : {}),
+  }),
+);
+
 const otherNotices: NoticeKey[] = [
   "unsupported",
   "mic-again",
   "listening-open",
   "relay-failed",
+  "key-offer-bad",
+  "key-offer-same",
+  "joined",
+  "left",
+  "key-not-saved",
+  "key-may-be-cleared",
+  "key-gone",
+  "key-store-corrected",
+  "send-failed",
 ];
 
 const otherArb: fc.Arbitrary<Slip> = fc.oneof(
@@ -95,7 +149,10 @@ function expected(
   slip: Slip,
   ctx: { held: boolean; canSendNow: boolean },
 ): SlipRelayView {
-  if (slip.kind !== "heard" && slip.kind !== "system") return { kind: "none" };
+  if (slip.kind === "sent" || slip.kind === "update-ready")
+    return { kind: "none" };
+  if (slip.kind === "system" && slip.noticeKey === "key-offer")
+    return slip.relay ? { kind: "reason", key: "key-offer" } : { kind: "none" };
   if (slip.kind === "system" && slip.noticeKey !== "unreadable")
     return { kind: "none" };
   const r = slip.relay;
@@ -110,13 +167,17 @@ function expected(
 }
 
 describe("relayView decision table (Property 14)", () => {
-  it("matches the first-match decision table for Heard and unreadable slips", () => {
-    // **Validates: Requirements 3.9, 4.2, 4.4, 4.5, 4.6, 4.7, 4.8, 4.10, 4.12, 4.14, 4.15, 4.17**
+  it("matches the first-match decision table for every Heard_Slip kind", () => {
+    // **Validates: Requirements 3.9, 4.2, 4.4, 4.5, 4.6, 4.7, 4.8, 4.10, 4.12, 4.14, 4.15, 4.17; crypto 21.1**
     fc.assert(
-      fc.property(fc.oneof(heardArb, unreadableArb), ctxArb, (slip, ctx) => {
+      fc.property(heardKindsArb, ctxArb, (slip, ctx) => {
         const v = relayView(slip, ctx);
         expect(v).toEqual(expected(slip, ctx));
-        if (v.kind === "none") {
+        // Render check only for kinds whose Slip.tsx output is relay-aware today.
+        if (
+          v.kind === "none" &&
+          (slip.kind === "heard" || slip.kind === "system")
+        ) {
           // The restart case: no action and no reason line (4.6).
           const html = renderToString(h(SlipView, { slip, relay: v }));
           expect(html).not.toContain("<button");
@@ -138,15 +199,31 @@ describe("relayView decision table (Property 14)", () => {
     );
   });
 
-  it("offers the action only when relayable, and never with ttl 0 (4.15, 4.16)", () => {
-    // **Validates: Requirements 4.15, 4.16**
+  it("gives the key-offer slip only its reason, never action or passed (4.14, 4.17)", () => {
+    // **Validates: Requirements 4.14, 4.17; crypto 5.4, 21.3, 21.7**
     fc.assert(
-      fc.property(fc.oneof(heardArb, unreadableArb), ctxArb, (slip, ctx) => {
+      fc.property(keyOfferArb, ctxArb, (slip, ctx) => {
+        const v = relayView(slip, ctx);
+        expect(v.kind).not.toBe("action");
+        expect(v.kind).not.toBe("passed");
+        const hasMeta = slip.kind === "system" && slip.relay !== undefined;
+        expect(v).toEqual(
+          hasMeta ? { kind: "reason", key: "key-offer" } : { kind: "none" },
+        );
+      }),
+      params,
+    );
+  });
+
+  it("offers the action only when relayable, and never with ttl 0 (4.15, 4.16)", () => {
+    // **Validates: Requirements 4.15, 4.16; crypto 21.8**
+    fc.assert(
+      fc.property(heardKindsArb, ctxArb, (slip, ctx) => {
         const v = relayView(slip, ctx);
         const r =
-          slip.kind === "heard" || slip.kind === "system"
-            ? slip.relay
-            : undefined;
+          slip.kind === "sent" || slip.kind === "update-ready"
+            ? undefined
+            : slip.relay;
         if (v.kind === "action") {
           expect(r).toBeDefined();
           expect(r?.ttl).toBeGreaterThanOrEqual(1);
@@ -157,7 +234,8 @@ describe("relayView decision table (Property 14)", () => {
         }
         if (r && r.ttl === 0 && !r.multi && !r.keyOffer) {
           const passed =
-            (slip.kind === "heard" || slip.kind === "system") &&
+            slip.kind !== "sent" &&
+            slip.kind !== "update-ready" &&
             slip.passedOn === true;
           expect(v).toEqual(
             passed ? { kind: "passed" } : { kind: "reason", key: "no-hops" },

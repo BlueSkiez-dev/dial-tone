@@ -40,6 +40,7 @@ export async function snapshot(page: Page): Promise<Snapshot> {
 /** Opens a gallery state and waits for the first paint. */
 export async function openGallery(page: Page, name: string): Promise<void> {
   await page.goto(`/?state=${name}`);
-  await page.locator(".device").waitFor();
+  // Component-only names render `.gallery-part` instead of the device.
+  await page.locator(".device, .gallery-part").first().waitFor();
   await page.evaluate(() => document.fonts.ready);
 }

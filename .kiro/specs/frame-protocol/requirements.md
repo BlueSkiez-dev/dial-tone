@@ -14,7 +14,7 @@ Error precedence rule: every function that can return several errors returns the
 
 ## Glossary
 
-- **Frame_Codec**: The `frame.ts` component with `encodeFrame`, `decodeFrame`, `patchRouting` and `frameKey`.
+- **Frame_Codec**: The `frame.ts` component with `encodeFrame`, `decodeFrame`, `patchRouting`, `frameKey` and `messageKey` (added by `crypto` Requirement 22.9).
 - **Crc16**: The `crc16.ts` component with the function `crc16`, used only by Frame_Codec.
 - **Budget**: The `budget.ts` component that holds the byte constants and `headerLength`, `frameOverhead`, `wireBodyCapacity`, `plaintextCapacity` and `utf8ByteLength`.
 - **Segmenter**: The `segment.ts` component with `splitPayload`, `makeFrames` and `reassemble`.
@@ -77,7 +77,7 @@ Error precedence rule: every function that can return several errors returns the
 8. WHEN `encodeFrame` returns Wire_Bytes, THE Frame_Codec SHALL return a new array that does not alias the input Body or Message_ID, and SHALL leave the input Frame unmodified.
 9. FOR ALL Valid_Frames, decoding the result of encoding SHALL produce a Frame deeply equal to the original (round-trip property).
 10. IF a Frame fails more than one validation rule, THEN THE Frame_Codec SHALL return the error of the first failing check in this order: `BAD_VERSION`, `BAD_ID_LENGTH`, `BAD_ROUTING`, `BAD_FRAME_INDEX`, `BAD_TYPE`, `BODY_TOO_SHORT` (encrypted flag set), `KEY_OFFER_ENCRYPTED`, `KEY_OFFER_MULTIFRAME`, `BODY_TOO_SHORT` (type KEY_OFFER), `FRAME_TOO_LONG`.
-11. THE Frame_Codec SHALL provide `frameKey` that returns the lowercase hexadecimal Message_ID, a colon, and the frame index in decimal.
+11. THE Frame_Codec SHALL provide `messageKey(messageId, index)` that returns the lowercase hexadecimal Message_ID, a colon, and the frame index in decimal, and SHALL provide `frameKey` that returns `messageKey(frame.header.messageId, frame.header.index)`, so that the `frameKey` format is unchanged (`messageKey` added by `crypto` Requirement 22.9).
 
 ### Requirement 3: Frame decoding and canonical form
 
@@ -120,7 +120,7 @@ Error precedence rule: every function that can return several errors returns the
 
 #### Acceptance Criteria
 
-1. THE Budget SHALL export `GGWAVE_MAX_PAYLOAD` equal to 140, `VERSION` equal to 1, `MESSAGE_ID_LEN` equal to 8, `TAG_LEN` equal to 16, `IV_LEN` equal to 12, `HEADER_LEN_SINGLE` equal to 10, `HEADER_LEN_MULTI` equal to 11, `CRC_LEN` equal to 2, `MAX_FRAMES` equal to 16, `MAX_HOP` equal to 15 and `MAX_TTL` equal to 15.
+1. THE Budget SHALL export `GGWAVE_MAX_PAYLOAD` equal to 140, `VERSION` equal to 1, `MESSAGE_ID_LEN` equal to 8, `TAG_LEN` equal to 16, `IV_LEN` equal to 12, `GROUP_KEY_LEN` equal to 16 (added by `crypto` Requirement 22.5), `HEADER_LEN_SINGLE` equal to 10, `HEADER_LEN_MULTI` equal to 11, `CRC_LEN` equal to 2, `MAX_FRAMES` equal to 16, `MAX_HOP` equal to 15 and `MAX_TTL` equal to 15.
 2. THE Budget SHALL provide `headerLength(total)` that returns 10 when total is 1 and 11 when total is greater than 1.
 3. THE Budget SHALL provide `wireBodyCapacity` that returns GGWAVE_MAX_PAYLOAD minus `frameOverhead`, which is 128 for a single frame and 127 for a multi-frame message, independent of the encrypted flag.
 4. THE Budget SHALL provide `utf8ByteLength(text)` that returns the number of bytes in the UTF-8 encoding of the text.
@@ -212,7 +212,7 @@ Error precedence rule: every function that can return several errors returns the
 
 #### Acceptance Criteria
 
-1. THE Crypto_Inputs SHALL provide `aadFor` that returns a Result whose value is 10 bytes: the 8-byte Message_ID, the message type byte, and total minus 1. This AAD layout, including total, is PROVISIONAL until the `crypto` spec confirms it (design open item 1).
+1. THE Crypto_Inputs SHALL provide `aadFor` that returns a Result whose value is 10 bytes: the 8-byte Message_ID, the message type byte, and total minus 1. `crypto` Requirement 17.3 confirms this AAD layout, including total (design open item 1, settled).
 2. THE Crypto_Inputs SHALL return `aadFor` output that does not depend on hop, TTL, frame index, the encrypted flag, the multi-frame flag, the Body or the CRC_Trailer.
 3. WHEN the Message_ID, type or total changes, THE Crypto_Inputs SHALL return different `aadFor` output.
 4. THE Crypto_Inputs SHALL provide `ivFor` that returns a Result whose value is 12 bytes: the 8-byte Message_ID followed by the frame index as a 4-byte big-endian integer.
@@ -254,8 +254,8 @@ Error precedence rule: every function that can return several errors returns the
 1. THE Frame_Codec, Crc16, Budget, Segmenter, Crypto_Inputs and Message_ID_Generator SHALL reside in `src/protocol/` and SHALL NOT import from `src/audio` or `src/ui`.
 2. THE Frame_Codec, Crc16, Budget, Segmenter, Crypto_Inputs and Message_ID_Generator SHALL run in Node under Vitest with `environment: node` and no DOM.
 3. THE Crypto_Inputs SHALL NOT call WebCrypto.
-4. THE Frame_Codec, Crc16, Budget, Segmenter, Crypto_Inputs and Message_ID_Generator SHALL use no runtime facility other than `TextEncoder` and `crypto.getRandomValues`, and each of them MAY use none, one or both of these.
-5. THE Protocol_Index SHALL export `encodeFrame`, `decodeFrame`, `patchRouting`, `frameKey`, `splitPayload`, `makeFrames`, `reassemble`, `aadFor`, `ivFor`, `newMessageId`, every Budget constant (including `CRC_LEN`), `headerLength`, `frameOverhead`, `wireBodyCapacity`, `plaintextCapacity` and `utf8ByteLength`, together with the public types of these functions. THE Protocol_Index SHALL NOT export `crc16`, which stays internal to `src/protocol`.
+4. THE Frame_Codec, Crc16, Budget, Segmenter, Crypto_Inputs and Message_ID_Generator, and every other non-test file in `src/protocol/` (including the Key_Offer_Codec and the Word_List of the `crypto` spec), SHALL use no runtime facility other than `TextEncoder` and `crypto.getRandomValues`, and each of them MAY use none, one or both of these. Only `group-cipher.ts` and `check-words.ts` are exempt; they follow `crypto` Requirement 19.3 instead (amended by `crypto` Requirement 22.4).
+5. THE Protocol_Index SHALL export `encodeFrame`, `decodeFrame`, `patchRouting`, `frameKey`, `messageKey` (added by `crypto` Requirement 22.9), `splitPayload`, `makeFrames`, `reassemble`, `aadFor`, `ivFor`, `newMessageId`, every Budget constant (including `CRC_LEN`), `headerLength`, `frameOverhead`, `wireBodyCapacity`, `plaintextCapacity` and `utf8ByteLength`, together with the public types of these functions. THE Protocol_Index SHALL NOT export `crc16`, which stays internal to `src/protocol`.
 6. THE `src/audio` and `src/ui` code SHALL import from `src/protocol` only through the Protocol_Index.
 
 ### Requirement 15: Header growth needs a size justification
@@ -297,7 +297,7 @@ Rationale: ggwave 0.4.0 FASTEST modes silently return wrong bytes for some paylo
 The following duties belong to other specs. They are not requirements on `src/protocol` and are not tested by this spec.
 
 - `relay`: never rebroadcast a KEY_OFFER, whatever its `ttl` or `hop`. Never forward a frame with `hop` = 15, because `hop` + 1 does not fit in 4 bits. Drop every frame for which `decodeFrame` fails, including `BAD_CRC`, instead of forwarding it, and forward only the output of `patchRouting`, which recomputes the CRC_Trailer without a key.
-- `crypto`: rotate the group key before 1,000,000 messages. Confirm or narrow the provisional 10-byte AAD. Decide the GCM tag length.
-- `ui-flows`: show the check words and get the user's confirmation before joining a group from a KEY_OFFER. Warn that anyone in earshot hears the key during the key screech, and keep QR as the default way to share the key.
+- `crypto`: the limit of 1,000,000 messages per group key is recorded as a known limit by `crypto` Requirement 17.6, and no key rotation control exists (`crypto` Requirement 17.7). The 10-byte AAD is confirmed by `crypto` Requirement 17.3. The GCM tag length is decided by `crypto` Requirement 17.8: TAG_LEN stays 16 bytes.
+- `ui-flows`: no key-screech duty. The check words are owned by `crypto` Requirement 2, the confirmation before joining a group from a KEY_OFFER by `crypto` Requirement 6, and the warning that anyone in earshot hears the key by `crypto` Requirement 15.1. QR sharing is deferred to a later spec; the key screech is the only way to share a key until then.
 - `audio-transport`: run several decoder instances offset by 256 samples. Decoding is not guaranteed at every alignment, and the evidence shows offset 768 fails. Choose the ggwave speed per Channel_Profile knowing that FASTEST modes returned wrong bytes in 6 of 450 sampled payloads and the FAST modes returned none in 450 sampled payloads. That sample is a speed-choice input and not a guarantee.
 - ID rules, owned by the sender, `relay` and `crypto` specs: create a new Message_ID on every send, rebroadcast the stored Wire_Bytes unchanged (or patched with `patchRouting`), never re-encrypt on relay, and re-roll the Message_ID when it matches a locally known ID.

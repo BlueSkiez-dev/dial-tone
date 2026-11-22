@@ -143,6 +143,29 @@
     rgba(255, 255, 255, 0.035) 37.5%,
     rgba(255, 255, 255, 0) 38.4%
   );
+  /* Slide switch recipes (crypto requirement 11.12), shared by the Channel switch and the
+     Mode_Switch. Values moved unchanged from channel-switch.css. The var() aliases resolve per mode
+     because both token rules sit on <html>. The track's raised highlight is --shadow-raised-3. */
+  --switch-track-fill: linear-gradient(
+    to bottom,
+    var(--plate-lo),
+    var(--plate)
+  );
+  --switch-track-inset: inset 0 2px 5px rgba(0, 0, 0, 0.3);
+  --switch-thumb-fill: linear-gradient(
+    to bottom,
+    var(--cap-hi),
+    var(--cap) 60%,
+    var(--cap-lo)
+  );
+  --switch-thumb-shadow:
+    var(--shadow-edge-light), inset 0 -2px 0 rgba(0, 0, 0, 0.08),
+    0 1px 1px rgba(0, 0, 0, 0.28), 0 5px 9px rgba(0, 0, 0, 0.32);
+  /* Mode_Switch thumb (Figma 318:5): the same recipe with a -3px spread on the 5px shadow. The
+     Channel switch thumb (213:199) has no spread, so it keeps the token above. */
+  --switch-thumb-shadow-mode:
+    var(--shadow-edge-light), inset 0 -2px 0 rgba(0, 0, 0, 0.08),
+    0 1px 1px rgba(0, 0, 0, 0.28), 0 5px 9px -3px rgba(0, 0, 0, 0.32);
 
   /* Radii (px) */
   --radius-1: 1px;

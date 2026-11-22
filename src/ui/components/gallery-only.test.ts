@@ -34,6 +34,16 @@ describe("SosButton", () => {
   });
 });
 
+describe("GallerySlip", () => {
+  it("lists only relayed, sos, location and safe", () => {
+    const src = readFileSync("src/ui/model/tape.ts", "utf8");
+    const body = /interface GallerySlip \{([\s\S]*?)\n\}/.exec(src)?.[1] ?? "";
+    const union = /kind: ([^;]+);/.exec(body)?.[1] ?? "";
+    const kinds = [...union.matchAll(/"([a-z-]+)"/g)].map((m) => m[1]);
+    expect(kinds).toEqual(["relayed", "sos", "location", "safe"]);
+  });
+});
+
 describe("QuickKeys and GroupKeyBar", () => {
   it("quick keys show both labels", () => {
     const html = renderToString(QuickKeys({}));
@@ -50,11 +60,13 @@ describe("QuickKeys and GroupKeyBar", () => {
         state: "locked",
         groupName: "<b>Shelter</b>",
         checkWords: ["a", "b", "c", "d", "e"],
+        showSwitch: false,
       }),
     );
     expect(html).toContain("&lt;b>Shelter");
     expect(html).toContain("icon-padlock-closed.svg");
-    expect(html.match(/group-key-word"/g)).toHaveLength(4);
+    expect(html).toContain("Locked \u00b7 A B C D");
+    expect(html).not.toContain("check-word");
   });
 
   it("red Tokens appear only in the SOS files", () => {

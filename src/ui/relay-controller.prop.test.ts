@@ -104,6 +104,7 @@ async function setup(forced?: ForcedSend) {
     },
     clock,
     vibrate: null,
+    keyStore: null,
   });
   c.powerTap();
   await settle();

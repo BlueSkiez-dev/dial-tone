@@ -2,6 +2,7 @@
   "files": {
     "includes": [
       "src/**",
+      "scripts/**",
       "*.json",
       "*.ts",
       "!**/node_modules",

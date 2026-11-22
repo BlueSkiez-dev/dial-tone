@@ -1,0 +1,77 @@
+/* Key sheets (Figma 270:179, 270:205, 270:244, 270:269, 270:302) on the Sheet shell.
+   Text on the plate uses --ink and --ink-2 only (design contrast table); phosphor appears
+   only inside the glass strip behind the check words. */
+
+/* Check-word row of the Sheets (Figma 270:285): the chips sit on the plate with no strip behind
+   them, centred, 6 px apart. Each chip is its own glass (CheckWords.css), so phosphor stays
+   inside glass. Figma's 10 px above the row (270:285 pt 10) is the Sheet body's 10 px gap. */
+.key-sheet-words {
+  display: flex;
+  justify-content: center;
+}
+
+.key-sheet-words .check-words {
+  justify-content: center;
+}
+
+/* Sheet group name: IBM Plex Mono SemiBold 18, tracking 1.44, upper case. */
+.key-sheet-group {
+  font: var(--type-group-name);
+  letter-spacing: var(--type-group-name-tracking);
+  text-transform: uppercase;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+/* Group name field: the message well tokens (--well, --ink), 52 px like the buttons. */
+.key-sheet-field {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 52px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--radius-13);
+  background: var(--well);
+  box-shadow: var(--shadow-recess-4), var(--shadow-raised-3);
+  color: var(--ink);
+  font: var(--type-well-text);
+}
+
+.key-sheet-field:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+/* Reasons for disabled controls: --ink-2 on the plate. Alerts (failures, the replace
+   notice, the leave question) are set in --ink, never in red. */
+.key-sheet-reason {
+  font: var(--type-mode-description);
+  color: var(--ink-2);
+}
+
+.key-sheet-alert {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+/* "Leave this group" (Figma 270:243): IBM Plex Sans SemiBold 13, a 44 px tap target. */
+.key-sheet-link {
+  align-self: center;
+  min-width: 44px;
+  min-height: 44px;
+  margin-top: 8px;
+  padding: 0 12px;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: var(--type-sheet-link);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.key-sheet-link:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}

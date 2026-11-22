@@ -1,5 +1,8 @@
+import { GROUP_NAME, inGroup, NO_GROUP, OFFER_VIEW } from "./gallery-groups";
+import { type GroupView, INITIAL_GROUP_VIEW } from "./group-model";
 import { wellLimit } from "./meter";
 import { initialState, type UiState } from "./reducer";
+import type { SlipRelayView } from "./relay-view";
 import type { GallerySlip, Slip } from "./tape";
 
 export type GalleryName =
@@ -27,7 +30,42 @@ export type GalleryName =
   | "mic-reset"
   | "install-sheet"
   | "install-notice"
-  | "update-ready";
+  | "update-ready"
+  | "key-open"
+  | "key-create"
+  | "key-share"
+  | "key-join"
+  | "key-offer"
+  | "group-bar-open"
+  | "group-bar-loading"
+  | "group-bar-locked-switch"
+  | "group-bar-held-open"
+  | "group-bar-locked"
+  | "mode-switch-locked"
+  | "mode-switch-open"
+  | "mode-switch-locked-disabled"
+  | "mode-switch-open-disabled"
+  | "check-words"
+  | "locked-slip"
+  | "locked-no-key-slip"
+  | "group-screen-07"
+  | "group-screen-08"
+  | "group-screen-09"
+  | "group-screen-10"
+  | "group-screen-11"
+  | "group-screen-12"
+  | "group-screen-13";
+
+/** A component shown alone instead of the whole device (Figma component frames). */
+export type GalleryPart =
+  | { readonly kind: "bar"; readonly showSwitch: boolean }
+  | { readonly kind: "mode-switch" }
+  | { readonly kind: "check-words" }
+  | {
+      readonly kind: "slip";
+      readonly slip: Slip;
+      readonly relay?: SlipRelayView;
+    };
 
 /** Component-only props the live app does not have yet. */
 export interface GalleryExtras {
@@ -40,6 +78,10 @@ export interface GalleryExtras {
   readonly showGroupKeyBar: boolean;
   /** Gallery-only slips printed above the tape (newest first). */
   readonly demoSlips: readonly GallerySlip[];
+  /** The group the Gallery name shows. Always `load: "done"` except the Loading bar. */
+  readonly group: GroupView;
+  /** Set: render only this component, not the device. */
+  readonly part: GalleryPart | null;
 }
 
 export interface GalleryFixture {
@@ -77,6 +119,30 @@ export const GALLERY_NAMES: readonly GalleryName[] = [
   "install-sheet",
   "install-notice",
   "update-ready",
+  "key-open",
+  "key-create",
+  "key-share",
+  "key-join",
+  "key-offer",
+  "group-bar-open",
+  "group-bar-loading",
+  "group-bar-locked-switch",
+  "group-bar-held-open",
+  "group-bar-locked",
+  "mode-switch-locked",
+  "mode-switch-open",
+  "mode-switch-locked-disabled",
+  "mode-switch-open-disabled",
+  "check-words",
+  "locked-slip",
+  "locked-no-key-slip",
+  "group-screen-07",
+  "group-screen-08",
+  "group-screen-09",
+  "group-screen-10",
+  "group-screen-11",
+  "group-screen-12",
+  "group-screen-13",
 ];
 
 export const SOS_GALLERY_ONLY: readonly GalleryName[] = [
@@ -95,6 +161,8 @@ const NO_EXTRAS: GalleryExtras = {
   showQuickKeys: false,
   showGroupKeyBar: false,
   demoSlips: [],
+  group: NO_GROUP,
+  part: null,
 };
 
 /** 41 UTF-8 bytes, 8 lit meter segments at the 128-byte limit. */
@@ -136,15 +204,58 @@ function base(): UiState {
     mic: "live",
     sheet: null,
     flags: { ...s.flags, onboarded: true, firstPowerShown: true },
+    // A still picture: the Key_Store load has finished with no group.
+    group: { ...s.group, load: "done" },
   };
 }
 
+/** `extras.group` and `state.group` are the same view, so every component reads one truth. */
 function fixture(
   state: UiState,
   extras: Partial<GalleryExtras> = {},
 ): GalleryFixture {
-  return { state, now: T, extras: { ...NO_EXTRAS, ...extras } };
+  const group = extras.group ?? state.group;
+  return {
+    state: { ...state, group },
+    now: T,
+    extras: { ...NO_EXTRAS, ...extras, group },
+  };
 }
+
+function sheet(
+  on: UiState,
+  id: UiState["sheet"],
+  group: GroupView = NO_GROUP,
+): GalleryFixture {
+  return fixture({ ...on, sheet: id }, { group });
+}
+
+function part(on: UiState, p: GalleryPart, group: GroupView): GalleryFixture {
+  return fixture(on, { group, part: p });
+}
+
+const LOCKED_SLIP: Slip = {
+  kind: "locked",
+  id: "demo-locked",
+  at: T - 1000,
+  text: "Shelter B needs water.",
+  bytes: 22,
+  hop: 1,
+  group: GROUP_NAME,
+};
+const LOCKED_NO_KEY_SLIP: Slip = {
+  kind: "locked-no-key",
+  id: "demo-locked-no-key",
+  at: T - 1000,
+  hop: 1,
+  relay: { hop: 1, ttl: 3, multi: false, keyOffer: false },
+};
+
+const SENT_SEALED: Slip = {
+  ...SENT,
+  id: "demo-sent-sealed",
+  group: GROUP_NAME,
+};
 
 const SOS_SLOTS = {
   showSosSlot: true,
@@ -257,6 +368,84 @@ function build(name: GalleryName): GalleryFixture {
         update: { ready: true },
         tape: [{ kind: "update-ready", id: "demo-update", at: T }],
       });
+    case "key-open":
+    case "key-create":
+    case "key-join":
+      return sheet(on, name);
+    case "key-share":
+      return sheet(on, name, inGroup(true));
+    case "key-offer":
+      return sheet(on, name, OFFER_VIEW);
+    case "group-bar-open":
+      return part(on, { kind: "bar", showSwitch: true }, NO_GROUP);
+    case "group-bar-loading":
+      return part(on, { kind: "bar", showSwitch: true }, INITIAL_GROUP_VIEW);
+    case "group-bar-locked-switch":
+      return part(on, { kind: "bar", showSwitch: true }, inGroup(true));
+    case "group-bar-held-open":
+      return part(on, { kind: "bar", showSwitch: true }, inGroup(false));
+    case "group-bar-locked":
+      return part(on, { kind: "bar", showSwitch: false }, inGroup(true));
+    case "mode-switch-locked":
+      return part(on, { kind: "mode-switch" }, inGroup(true));
+    case "mode-switch-open":
+      return part(on, { kind: "mode-switch" }, inGroup(false));
+    case "mode-switch-locked-disabled":
+      return part(
+        on,
+        { kind: "mode-switch" },
+        {
+          ...inGroup(true),
+          txBusy: true,
+        },
+      );
+    case "mode-switch-open-disabled":
+      return part(
+        on,
+        { kind: "mode-switch" },
+        {
+          ...inGroup(false),
+          txBusy: true,
+        },
+      );
+    case "check-words":
+      return part(on, { kind: "check-words" }, inGroup(true));
+    case "locked-slip":
+      return part(on, { kind: "slip", slip: LOCKED_SLIP }, inGroup(true));
+    case "locked-no-key-slip":
+      return part(
+        on,
+        {
+          kind: "slip",
+          slip: LOCKED_NO_KEY_SLIP,
+          relay: { kind: "action", hop: 2, disabled: false },
+        },
+        NO_GROUP,
+      );
+    // New screens 07 to 11 (249:2 to 253:2): the sheet docks over the device.
+    case "group-screen-07":
+      return sheet(on, "key-open");
+    case "group-screen-08":
+      return sheet(on, "key-create");
+    case "group-screen-09":
+      return sheet(on, "key-share", inGroup(true));
+    case "group-screen-10":
+      return sheet(on, "key-join");
+    case "group-screen-11":
+      return sheet(on, "key-offer", OFFER_VIEW);
+    // New screen 12 (254:2): Locked bar, a Locked slip and a sealed Sent slip.
+    case "group-screen-12":
+      return fixture(
+        // Oldest first: the Tape prints newest first, so the Locked Heard slip is on top as in Figma.
+        { ...on, tape: [SENT_SEALED, LOCKED_SLIP] },
+        { group: inGroup(true), showGroupKeyBar: true },
+      );
+    // New screen 13 (255:2): no group, so the slip holds no text.
+    case "group-screen-13":
+      return fixture(
+        { ...on, tape: [LOCKED_NO_KEY_SLIP] },
+        { group: NO_GROUP, showGroupKeyBar: true },
+      );
   }
 }
 

@@ -144,13 +144,21 @@ export function decodeFrame(bytes: Uint8Array): Result<Frame, DecodeError> {
   });
 }
 
-/** Dedupe key: lowercase hex Message_ID, a colon, the frame index in decimal. */
-export function frameKey(frame: Frame): string {
+/**
+ * Message_Key: lowercase hex Message_ID, a colon, the frame index in decimal.
+ * Lets the send path check a candidate ID before a frame exists (crypto 22.9).
+ */
+export function messageKey(messageId: Uint8Array, index: number): string {
   let hex = "";
-  for (const byte of frame.header.messageId) {
+  for (const byte of messageId) {
     hex += byte.toString(16).padStart(2, "0");
   }
-  return `${hex}:${frame.header.index}`;
+  return `${hex}:${index}`;
+}
+
+/** Dedupe key of a frame: `messageKey` of its Message_ID and frame index. */
+export function frameKey(frame: Frame): string {
+  return messageKey(frame.header.messageId, frame.header.index);
 }
 
 /**

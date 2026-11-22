@@ -1,8 +1,10 @@
 import { render } from "preact";
 import { cpuFlagFromSearch } from "../audio";
+import { GalleryPart } from "./components/GalleryPart";
 import { Screen, type ScreenActions } from "./components/Screen";
 import { type Controller, createController } from "./controller";
 import { installE2eHook } from "./e2e-hook";
+import { createKeyStore } from "./key-store";
 import { LiveApp } from "./live";
 import { galleryFixture, isGalleryName } from "./model/gallery";
 import type { StorageLike } from "./model/persist";
@@ -34,6 +36,17 @@ const GALLERY_ACTIONS: ScreenActions = {
   micRetry: noop,
   passOn: noop,
   holdsWire: () => false,
+  sheetCloseIf: noop,
+  createGroup: noop,
+  cancelCreate: noop,
+  joinGroup: noop,
+  ignoreOffer: noop,
+  setSendLocked: noop,
+  playScreech: noop,
+  askLeave: noop,
+  stayInGroup: noop,
+  leaveGroup: noop,
+  listenForKey: noop,
 };
 
 function prefersReducedMotion(): boolean {
@@ -50,15 +63,20 @@ function renderGallery(
 ) {
   const { state, now, extras } = galleryFixture(name);
   document.documentElement.dataset.theme = state.theme;
+  // A component-only name shows that component alone; every other name is the device.
   render(
-    <Screen
-      state={state}
-      now={now}
-      actions={GALLERY_ACTIONS}
-      source={null}
-      reducedMotion={prefersReducedMotion()}
-      extras={extras}
-    />,
+    extras.part !== null ? (
+      <GalleryPart extras={extras} />
+    ) : (
+      <Screen
+        state={state}
+        now={now}
+        actions={GALLERY_ACTIONS}
+        source={null}
+        reducedMotion={prefersReducedMotion()}
+        extras={extras}
+      />
+    ),
     root,
   );
 }
@@ -90,6 +108,7 @@ async function renderLive(root: HTMLElement, params: URLSearchParams) {
   const controller: Controller = createController({
     transport,
     storage: browserStorage(),
+    keyStore: createKeyStore(),
   });
   // Test hook for Playwright; absent unless the URL has ?e2e=1.
   installE2eHook(window, window.location.search, controller, transport);

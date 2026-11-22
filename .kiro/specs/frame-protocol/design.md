@@ -208,7 +208,7 @@ KEY_OFFER carries the group key for the "key screech" (BRIEF section 4):
 - Body is the 16-byte group key followed by the group name in UTF-8. The body therefore holds 16 plus name bytes and must fit the 128-byte single-frame wire body capacity, which leaves up to 112 bytes for the name. A body under 16 bytes is rejected with `BODY_TOO_SHORT`.
 - The CRC trailer matters most here: a key that ggwave corrupted would otherwise be offered to the user as the group key. The check words (crypto spec) are a second line of defense.
 - Never relayed. A receiver must not rebroadcast a KEY_OFFER whatever its `ttl` or `hop`. This is a requirement on the relay spec (see Dependencies and Security Considerations).
-- The receiver must show the check words and get the user's confirmation before joining the group. The check-word derivation belongs to the `crypto` spec and the confirmation flow to the `ui-flows` spec.
+- The receiver must show the check words and get the user's confirmation before joining the group. The check-word derivation (`crypto` Requirement 2) and the confirmation flow (`crypto` Requirement 6) both belong to the `crypto` spec.
 
 ### Size table
 
@@ -238,7 +238,7 @@ Remaining body bytes per frame (cap 140):
 
 Reading the table:
 - Before the CRC the capacities were 130, 114, 129 and 113. Each frame now holds 2 fewer plaintext bytes and costs 2 more bytes (about 0.2 s) for the same text.
-- Encrypted single-frame text holds 112 bytes. Product copy now says "~110 bytes of text per encrypted message", a round figure because the `crypto` spec may still change the tag length. The older "~100 bytes" figure assumed a transmitted IV (102 bytes).
+- Encrypted single-frame text holds 112 bytes. Product copy says "~110 bytes of text per encrypted message", a rounded figure. TAG_LEN stays 16 bytes (`crypto` Requirement 17.8). The older "~100 bytes" figure assumed a transmitted IV (102 bytes).
 - Note for the UI spec: the message meter's limit is `plaintextCapacity`, so 128 bytes on an open channel and 112 when locked to a group (with TAG_LEN = 16). Never a fixed number. `encodeFrame` itself only enforces the wire boundary, `wireBodyCapacity` (128 single, 127 multi), whatever the encrypted flag.
 - Maximum message size is 16 frames: 2032 bytes plaintext or 1776 bytes encrypted. Sending 16 full frames takes about 3.5 minutes, so the UI spec should set a lower practical limit.
 - In a multi-frame message, every frame repeats the 8-byte ID and carries its own CRC. Relays can forward frames in any order and receivers can join mid-message, so each frame must stand alone.
@@ -250,7 +250,7 @@ Alternatives considered:
 |---|---|---|
 | 6-byte ID | 2 bytes (0.2 s) | Collision probability at 1e6 messages is about 1.8e-3. Too high when a collision reuses a GCM nonce. |
 | Transmit 12-byte IV with a 4-byte ID | 0 net | The IV would cost 12 bytes anyway. |
-| 12-byte GCM tag instead of 16 (WebCrypto allows `tagLength` 96) | 4 bytes (about 0.4 s) per frame | Deferred to the `crypto` spec. If adopted, encrypted capacities become 116 (single) and 115 (multi) and `TAG_LEN` becomes 12. A shorter tag weakens forgery resistance, so the choice belongs with the crypto threat model. |
+| 12-byte GCM tag instead of 16 (WebCrypto allows `tagLength` 96) | 4 bytes (about 0.4 s) per frame | Rejected by `crypto` Requirement 17.8: TAG_LEN stays 16. A shorter tag weakens forgery resistance. |
 | Drop `hop`, derive from a fixed starting TTL | 4 bits | Removes per-message TTL (SOS wants a larger one than Quiet mode) and the user asked for both fields. Kept. |
 | Always include the FRAME byte | none | Costs every single-frame message 1 byte (0.1 s) for nothing. |
 | Length field | none | ggwave already carries length in-band. |
@@ -279,7 +279,7 @@ What a collision causes:
 Mitigations:
 1. Never reuse an ID for new content. A user tapping Send again creates a new ID. Re-broadcast sends the stored wire bytes unchanged.
 2. The sender keeps its own recent IDs and re-rolls on a local match. This catches only the sender's own collisions.
-3. The `crypto` spec should rotate the group key before 1,000,000 messages (p about 2.7e-8). A group of shelters sending a message every 30 seconds around the clock reaches that in about 1 year.
+3. The `crypto` spec records 1,000,000 messages per group key (p about 2.7e-8) as a known limit (`crypto` Requirement 17.6). A group of shelters sending a message every 30 seconds around the clock reaches that in about 1 year. The app offers no key rotation control (`crypto` Requirement 17.7), does not count sealed messages and does not enforce the limit.
 4. IDs must come from a CSPRNG (`crypto.getRandomValues`). `newMessageId` accepts an injected RNG so tests are deterministic.
 
 ## Components and Interfaces
@@ -314,7 +314,8 @@ export type Result<T, E> = { ok: true; value: T } | { ok: false; error: E };
 export function encodeFrame(frame: Frame): Result<Uint8Array, EncodeError>;
 export function decodeFrame(bytes: Uint8Array): Result<Frame, DecodeError>;
 export function patchRouting(wire: Uint8Array, hop: number, ttl: number): Result<Uint8Array, EncodeError | DecodeError>;
-export function frameKey(frame: Frame): string; // hex(messageId) + ":" + index
+export function frameKey(frame: Frame): string; // messageKey(frame.header.messageId, frame.header.index)
+export function messageKey(messageId: Uint8Array, index: number): string; // hex(messageId) + ":" + index (crypto Requirement 22.9)
 ```
 
 **Responsibilities**:
@@ -424,7 +425,7 @@ export function reassemble(frames: readonly Frame[]): Result<Reassembly, Reassem
 /** AAD = messageId (8) || type (1) || totalMinus1 (1). 10 bytes. Excludes hop, ttl, idx, E, M, body, CRC. */
 export function aadFor(h: Pick<FrameHeader, 'messageId' | 'type' | 'total'>): Result<Uint8Array, CryptoInputError>;
 // errors, in order: BAD_ID_LENGTH, BAD_TYPE (outside 0..5), BAD_FRAME_INDEX (total not an integer 1..16)
-// PROVISIONAL: the 10-byte layout including total awaits the crypto spec (open item 1).
+// The 10-byte layout including total is confirmed by crypto Requirement 17.3 (open item 1, settled).
 
 /** IV = messageId (8) || index as uint32 big-endian (4). 12 bytes. */
 export function ivFor(messageId: Uint8Array, index: number): Result<Uint8Array, CryptoInputError>;
@@ -613,7 +614,7 @@ function ivFor(messageId: Uint8Array, index: number): Uint8Array
 - On success, `ivFor` returns 12 bytes: ID, then `index` as a 4-byte big-endian integer.
 - `ivFor(a, i) = ivFor(b, j)` if and only if `a` equals `b` and `i = j`.
 
-Design note on AAD: the steering rule requires message ID and type. This design also authenticates `total`. It costs no wire bytes and stops an attacker from truncating or extending a multi-frame message by editing the FRAME byte. `index` needs no entry because it is bound through the IV. If the `crypto` spec prefers the narrower AAD, drop the last byte and the property for `total` below.
+Design note on AAD: the steering rule requires message ID and type. This design also authenticates `total`. It costs no wire bytes and stops an attacker from truncating or extending a multi-frame message by editing the FRAME byte. `index` needs no entry because it is bound through the IV. `crypto` Requirement 17.3 confirms this 10-byte AAD.
 
 ## Algorithmic Pseudocode
 
@@ -970,11 +971,11 @@ Out of scope for this spec. The Playwright test with a fake microphone covers th
 - Relays hold no key. They see everything outside the body: type, ID, hop, ttl, frame index and total, and whether the message is encrypted. They can show "sealed message" and prioritize SOS, but they learn message sizes and timing. This is accepted.
 - Hop, ttl and the routing byte are not authenticated by design, because they change in transit. A malicious node can raise ttl to extend a flood. The dedupe cache bounds the effect, since the same `(id, index)` is forwarded once per node. A node can also lower hop to extend a flood, and the 4-bit field only stops honest relays at `hop = 15`.
 - The CRC is an error-detecting code, not authentication. An attacker can compute a valid CRC for any bytes, and every honest relay recomputes it after patching. The CRC defends against noise and modem faults only.
-- KEY_OFFER sends the group key in plaintext, so anyone in earshot hears the key. The UI must warn the user to use the key screech only among trusted people nearby. QR stays the default way to share the key.
+- KEY_OFFER sends the group key in plaintext, so anyone in earshot hears the key. The UI must warn the user to use the key screech only among trusted people nearby (`crypto` Requirement 15.1). QR sharing is deferred to a later spec; the key screech is the only way to share a key until then.
 - Relay spec requirement: a node must never rebroadcast a KEY_OFFER, whatever its `ttl` or `hop`, so the key does not spread beyond the sender's immediate audible range. A node must also never forward any frame with `hop = 15`, and must drop every frame that fails `decodeFrame`, including `BAD_CRC`.
 - The receiver must show the check words and wait for the user's confirmation before joining a group from a KEY_OFFER. Without that step, a nearby attacker could push a key of their choosing.
 - The E flag is unauthenticated. Clearing it makes a receiver show ciphertext as text. Setting it on a plaintext frame fails the tag check. No key material is exposed either way. Anyone in earshot can forge a plaintext frame, since plaintext messages have no authentication. The UI should mark them as unverified.
-- Nonce safety rests on the ID rules above: random 64-bit IDs, never reused, re-broadcast without re-encryption, a distinct index per frame. Group key rotation before 1,000,000 messages is a requirement for the `crypto` spec.
+- Nonce safety rests on the ID rules above: random 64-bit IDs, never reused, re-broadcast without re-encryption, a distinct index per frame. The limit of 1,000,000 messages per group key is a known limit recorded by `crypto` Requirement 17.6.
 - Replays of old frames are possible. Dedupe handles short-term replays. Long-term replay protection is not in scope.
 - `decodeFrame` treats all bytes as untrusted and never throws, so a hostile audio source cannot crash the app through the parser.
 
@@ -983,16 +984,16 @@ Out of scope for this spec. The Playwright test with a fake microphone covers th
 - None at runtime. Uses `TextEncoder` and `crypto.getRandomValues` (global in Node and browsers).
 - Dev: Vitest and fast-check, versions pinned in `package.json` at scaffold time.
 - ggwave 0.4.0 (vendored, `vendor/ggwave.js`) is used only by the slow tests and by `src/audio`. It is the only place in this spec that depends on it.
-- Other specs: `crypto` (seal and open, key rotation, GCM tag length, check words), `relay` (dedupe, TTL rule, must never rebroadcast KEY_OFFER, must never forward at `hop = 15`, must drop frames that fail `decodeFrame` including `BAD_CRC`), `audio-transport` (decoder alignment, speed profile choice given the FASTEST evidence), `ui-flows` (practical message length limit, meter limit from `plaintextCapacity`, key screech confirmation and warning, payload formats for LOCATION, SAFE and SOS).
+- Other specs: `crypto` (seal and open, the known limit of 1,000,000 messages per group key of `crypto` Requirement 17.6, AAD confirmed by Requirement 17.3, GCM tag length decided by Requirement 17.8, check words, key screech confirmation and warning), `relay` (dedupe, TTL rule, must never rebroadcast KEY_OFFER, must never forward at `hop = 15`, must drop frames that fail `decodeFrame` including `BAD_CRC`), `audio-transport` (decoder alignment, speed profile choice given the FASTEST evidence), `ui-flows` (practical message length limit, meter limit from `plaintextCapacity`, payload formats for LOCATION, SAFE and SOS).
 
 ## Open items
 
 The earlier claim that raw bytes round-trip exactly through ggwave is withdrawn (see "Wire representation"). The CRC trailer and Property 14 replace it.
 
-1. (PROVISIONAL AAD) `crypto` spec to confirm the 10-byte AAD that includes `total`, or narrow it to the steering minimum (ID and type). The CRC does not change this.
-2. (SETTLED) Product copy says "~110 bytes of text per encrypted message" (a round figure, since the `crypto` spec may still change the tag length). The exact capacities stay 128, 112, 127 and 111, and the KEY_OFFER name limit stays 112.
+1. (SETTLED) `crypto` Requirement 17.3 confirms the 10-byte AAD that includes `total` (message ID, type, total minus 1). The CRC does not change this.
+2. (SETTLED) Product copy says "~110 bytes of text per encrypted message", a rounded figure. The exact capacities stay 128, 112, 127 and 111, and the KEY_OFFER name limit stays 112.
 3. Choose the default TTL (the relay spec) and the UI limit on frames per message.
-4. `crypto` spec to decide between a 16-byte and a 12-byte GCM tag. If 12 is adopted, update `TAG_LEN`, the capacity tables (116 and 115) and the tests.
+4. (SETTLED) TAG_LEN stays 16 bytes and the 12-byte GCM tag is rejected, by `crypto` Requirement 17.8. The capacity tables and tests are unchanged.
 5. `relay` spec to state the rules this design relies on: never rebroadcast KEY_OFFER, never forward at `hop = 15`, and drop every frame that fails `decodeFrame`, including `BAD_CRC`.
 6. `audio-transport` spec to choose the ggwave speed per channel profile. The FAST modes showed no corruption in a 150-payload sweep per mode. That is a speed choice input, not a guarantee, and the CRC applies in every mode.
 7. (SETTLED) `crc16` stays internal to `src/protocol` and is not exported from `src/protocol/index.ts`.
