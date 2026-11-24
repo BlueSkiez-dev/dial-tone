@@ -1,16 +1,11 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { MESSAGE_ID_LEN, TAG_LEN } from "./budget";
+import { MESSAGE_ID_LEN, SEND_TTL, TAG_LEN } from "./budget";
 import { decodeFrame, encodeFrame } from "./frame";
 import * as protocol from "./index";
 import { canRelay, checkRelay, relayWire, SEEN_MAX } from "./relay";
 import type { Frame, MessageType } from "./types";
-
-// The origin TTL of a sent message. It lives in src/ui/model/send.ts, which
-// src/protocol must not import, so the test reads the source text instead and
-// fails if the constant drifts from 3.
-const SEND_TTL = 3;
 
 function frame(fields: {
   type?: number;
@@ -40,12 +35,8 @@ function wireOf(f: Frame): Uint8Array {
 }
 
 describe("relay examples", () => {
-  it("SEND_TTL in src/ui/model/send.ts is 3", () => {
-    const sendTs = readFileSync(
-      fileURLToPath(new URL("../ui/model/send.ts", import.meta.url)),
-      "utf8",
-    );
-    expect(sendTs).toMatch(/export const SEND_TTL = 3;/);
+  it("SEND_TTL is 3", () => {
+    expect(SEND_TTL).toBe(3);
   });
 
   it("a message sent with SEND_TTL 3 is passed on exactly 3 times", () => {

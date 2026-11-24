@@ -8,7 +8,7 @@ import {
   storedSlip,
   type Timer,
 } from "./persist";
-import { TAPE_MAX } from "./tape";
+import { type Slip, TAPE_MAX } from "./tape";
 
 const flags = {
   onboarded: true,
@@ -507,5 +507,113 @@ describe("createStore", () => {
       store.save(state);
       store.flush();
     }).not.toThrow();
+  });
+});
+
+describe("quick slips in storage", () => {
+  const place = { lat: 6.4612, lon: 3.4031, accuracyM: 12 };
+  const sentLoc: Slip = {
+    kind: "sent",
+    id: "s1",
+    at: 1,
+    text: "gate",
+    bytes: 4,
+    mode: "room",
+    airtimeMs: 1800,
+    quick: "location",
+    place,
+  };
+  const heardLoc: Slip = {
+    kind: "location",
+    id: "h1",
+    at: 2,
+    text: "well",
+    bytes: 11,
+    hop: 1,
+    place,
+    near: { kind: "away", meters: 1200, bearing: 45 },
+  };
+
+  function roundTrip(tape: Slip[]): readonly Slip[] {
+    const saved: SavedState = {
+      tape,
+      draft: "",
+      channel: "room",
+      flags,
+    };
+    const raw = serialize(saved);
+    const parsed = parseSaved(raw);
+    if (!parsed) throw new Error("parse");
+    return parsed.tape;
+  }
+
+  it("a sent LOCATION is stored without place or near", () => {
+    const raw = serialize({
+      tape: [sentLoc],
+      draft: "",
+      channel: "room",
+      flags,
+    });
+    expect(raw).not.toContain("place");
+    expect(raw).not.toContain("6.4612");
+    const [back] = roundTrip([sentLoc]);
+    expect(back).toMatchObject({ kind: "sent", quick: "location" });
+    expect(back && "place" in back).toBe(false);
+  });
+
+  it("a heard LOCATION keeps its place and drops near", () => {
+    const [back] = roundTrip([heardLoc]);
+    expect(back).toMatchObject({ kind: "location", place });
+    expect(back && "near" in back).toBe(false);
+    expect(
+      serialize({ tape: [heardLoc], draft: "", channel: "room", flags }),
+    ).not.toContain("near");
+  });
+
+  it("sos and safe slips round-trip", () => {
+    const sos: Slip = {
+      kind: "sos",
+      id: "a",
+      at: 1,
+      text: "help",
+      bytes: 4,
+      hop: 3,
+    };
+    const safe: Slip = {
+      kind: "safe",
+      id: "b",
+      at: 1,
+      text: "",
+      bytes: 0,
+      hop: 0,
+      group: "Shelter 4",
+    };
+    expect(roundTrip([sos, safe])).toEqual([sos, safe]);
+  });
+
+  it("drops a slip with an invalid quick value or an invalid place", () => {
+    const wire = (tape: unknown[]) =>
+      parseSaved(
+        JSON.stringify({ v: 1, tape, draft: "", channel: "room", flags }),
+      );
+    const base = { id: "x", at: 1, text: "t", hop: 1 };
+    const sent = {
+      kind: "sent",
+      id: "x",
+      at: 1,
+      text: "t",
+      mode: "room",
+      airtimeMs: 10,
+    };
+    const r = wire([
+      { ...sent, quick: "panic" },
+      { ...base, kind: "location", place: { ...place, lat: 91 } },
+      { ...base, kind: "location", place: { ...place, lon: -181 } },
+      { ...base, kind: "location", place: { ...place, accuracyM: 1.5 } },
+      { ...base, kind: "location" },
+      { ...base, kind: "sos", hop: 16 },
+      { ...base, id: "ok", kind: "sos" },
+    ]);
+    expect(r?.tape.map((s) => s.id)).toEqual(["ok"]);
   });
 });

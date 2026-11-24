@@ -15,6 +15,8 @@ export {
   MAX_TTL,
   MESSAGE_ID_LEN,
   plaintextCapacity,
+  SEND_TTL,
+  SOS_TTL,
   TAG_LEN,
   utf8ByteLength,
   VERSION,
@@ -30,6 +32,13 @@ export {
   patchRouting,
 } from "./frame";
 export { aadFor, ivFor } from "./frame-crypto-inputs";
+export type { CompassPoint, LatLon } from "./geo";
+export {
+  bearingDegrees,
+  compassPoint,
+  distanceMeters,
+  EARTH_RADIUS_M,
+} from "./geo";
 export type {
   ImportErrorCode,
   KeyRng,
@@ -51,6 +60,17 @@ export {
   parseKeyOffer,
   validGroupNameBytes,
 } from "./key-offer";
+export type {
+  DecodedLocation,
+  LocationErrorCode,
+  LocationFix,
+} from "./location";
+export {
+  ACCURACY_UNKNOWN,
+  decodeLocation,
+  encodeLocation,
+  LOCATION_FIXED_LEN,
+} from "./location";
 export { newMessageId } from "./message-id";
 export type {
   RelayError,

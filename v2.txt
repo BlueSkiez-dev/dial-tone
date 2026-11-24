@@ -1,0 +1,9 @@
+
+ RUN  v5.1.0 C:/Users/TEA/Desktop/Hackathons/Kiroween/dial-tone-app
+
+
+ Test Files  2 passed (2)
+      Tests  19 passed (19)
+   Start at  01:01:26
+   Duration  21.23s (tests 95%, import 3%, transform 3%)
+

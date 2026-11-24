@@ -412,3 +412,77 @@ Checks: `npx vitest run src/ui` 59 files, 754 tests pass; typecheck passes; Biom
 9. `group-screen-07` to `11` frames and the slot heights 76 / 140 in the live Device were not compared against the docked Figma frames.
 10. Figma screenshots at 2x were not available (tool returns natural size).
 11. Mode switch `318:14` and the Open label `318:7` were not fetched.
+
+## Quick actions (quick-actions task 13.6, requirements 15.2, 15.8, 18.9, 23.1, 23.11 to 23.13)
+
+Scope: Quick keys (I’m safe, Location), SOS button and hold ring, Confirm card (SOS_Card), Stamp, Finding hint with Cancel, and the new slips (Sent and Heard SOS, I’m safe, Location). Figma file `VDyiOLNBAavxsBHP15j1Sj`, New screen 14 is `256:2`.
+
+How "verified" is used here: a row is marked **Tested** only when an automated test in the repo asserts it (component test, CSS scan test or Playwright e2e). This task changed docs only and did not re-run the suite; the full run is quick-actions task 14. **Not compared** means nobody has put the built screen next to the Figma screenshot at 390 px yet, so no "matches" claim is made.
+
+### Figma gaps: RESOLVED
+
+The five former gaps are resolved by these nodes. Requirement 23 holds the values; the CSS scan test (`src/ui/quick-styles.scan.test.ts`) asserts the ones marked Tested.
+
+| Element | Figma node | Figma values | Check |
+|---|---|---|---|
+| Well stamp set | `321:30`, variants I’m safe `321:8`, Location `321:14`, Location stale `321:22` | 28 px high, hugs content, `--cap` fill, 1 px `--plate-lo` edge, shadow 0 1 1 rgba(0,0,0,.12), radius 4; icon 16 px; label Barlow Condensed SemiBold 12 `--ink`; Age_Text IBM Plex Mono 10 `--ink-2`; Old_Chip Barlow Condensed Bold 11 uppercase `--ink` on `--meter-warn`, radius 3; × glyph 16 px `--ink-2` in a 28 px frame | Tested (scan: 28 px, radius 4 and 3, 16/12/10/11 px, 28 px × frame with 44 px overlay) |
+| × clear control | part of `321:30` | 16 px glyph in 28 px frame; app hit area 44 x 44 | Tested (scan and component test) |
+| SOS card | `321:35` | 304 px wide, 172 px high with current copy, padding 12, gap 10, `--cap`, radius 8; Send now key 280 x 48, Barlow Condensed SemiBold 16, tracking 1.6, `--ink-on-key`; notice Plex Sans SemiBold 12 `--ink`; SOS_Honesty then SOS_Hold_Tip, Plex Sans Regular 12 `--ink-2` | Width, padding, gap, radius, key size and type Tested (scan). The 172 px height is **Not compared** |
+| Finding hint | `321:40` | 276 x 44, IBM Plex Mono Medium 11.5 `--ink-on-glass`; Cancel Barlow Condensed SemiBold 12, tracking 1.2, underlined, `--ink-on-glass-strong`, 44 px hit area | Min height 44 and Cancel type and hit area Tested (scan). The 276 px width is **Not compared** |
+
+### Illustrative Figma figures
+
+- The Figma well example "15 / 128 B" and "~1.4 s on air" for a staged I’m safe are **illustrative**. 15 bytes is the length of the Stamp text "✓ I’m safe.", which the app does not send (the message type SAFE carries the meaning, requirements 1.10 and 14.1).
+- The app shows the real byte count and airtime of the staged message: **0 / 128 B** for an I’m safe with no Note, and about **1.2 s** on air (12 bytes of header and CRC at about 0.1 s per byte).
+- The app does not send "✓ I’m safe.". The Stamp text is not part of the field value (component test "the Stamp text is not part of the field value"; e2e "I'm safe: stage, then Transmit sends one SAFE frame").
+
+### Canonical SOS text
+
+The Figma text of `321:35` is canonical and is held in two strings in `src/ui/copy.ts`, as requirement 15.2 states:
+
+- `copy.quick.sosHonesty`: "It reaches only phones running Dial Tone within earshot, or phones that pass it on. It does not call emergency services." Shown on the SOS card and on the Sent SOS slip.
+- `copy.quick.sosHoldTip`: "Hold SOS for 2 s to send without this step." Shown on the SOS card only, after `sosHonesty`, never on the Sent slip.
+
+Tested: `copy.test.ts` (exact strings, "emergency services" only in the negated sentence), `quick-components.test.ts` (order on the card; Sent SOS slip never shows the hold tip), `e2e/quick-actions.spec.ts` (card and Sent slip text).
+
+### Stale position
+
+The stale state is the Old_Chip: `--meter-warn` as the **fill**, text `--ink`, and the Age_Text stays `--ink-2`. It is not amber text. Tested: scan test "uses --meter-warn only as a background, never as a color" and "keeps the Age_Text in --ink-2 in every rule that touches it, stale or not"; component test "the stale Stamp shows the Old_Chip OLD and keeps the age text"; e2e "a position older than 5 minutes is marked OLD and Transmit refuses with the hint".
+
+### Design QA checklist (against New screen 14 `256:2` and each node, 390 px)
+
+Columns: what is compared, the Figma source, what the test suite asserts, the difference found, its fix or reason, and the status. "Difference found" says "none recorded" where no side-by-side was done. That does not mean none exists.
+
+| Item | Figma | Asserted by tests | Difference found | Fix or reason | Status |
+|---|---|---|---|---|---|
+| I’m safe staged screen (Stamp in the well, key pressed) | `256:2`, `321:8` | Stamp size and Tokens (scan); `aria-pressed` on the staged key only (component); one SAFE frame on Transmit (e2e) | None recorded | Real count 0 / 128 B and about 1.2 s, not Figma's illustrative 15 / 128 B and ~1.4 s (see above). That is a known, accepted difference | Behaviour Tested. Visual **Not compared** |
+| Location staged screen (Stamp with Age_Text) | `256:2`, `321:14` | Stamp, Age_Text `--ink-2`, no age before a fix (scan, component); granted fix staged and sent (e2e) | None recorded | Age_Text sample text differs from the Figma sample by design (real age) | Behaviour Tested. Visual **Not compared** |
+| Stale Location (Old_Chip) | `256:2`, `321:22` | Old_Chip fill, ink and radius; Age_Text kept; Transmit refuses past 5 min (scan, component, e2e) | None recorded | Chip, not amber text (requirement 23.5) | Tested. Visual **Not compared** |
+| × clear control | `321:30` | 28 px frame, 44 px overlay that does not grow the Stamp (scan); named button, calls `onClear` (component) | None recorded | Focus ring and pressed `--ink` glyph not asserted by a test | Size Tested. Focus and pressed look **Not compared** |
+| SOS_Card (Send SOS now, notice, honesty, hold tip) | `321:35` | Sizes, type, Tokens, order, no red, floats above the slot without reflow (scan, component); tap opens, Send now sends, 5 s closes it (e2e) | None recorded | Card height 172 px not measured in a browser | Tested except height. Visual **Not compared** |
+| SOS button and hold ring | `213:377` | 78 px button, 44 px minimum, ring fills with progress and clamps, reduced motion keeps progress (scan, component, `sos-hold` tests); 2 s hold sends, early release sends nothing (e2e) | None recorded | Earlier QA row State 07 measured 78 x 95 in the browser (gallery). Not re-measured for the live ring | Behaviour Tested. Live visual **Not compared** |
+| Quick keys | `270:389`, `256:192`, `256:197` | 40 px look with 44 px hit area (scan, component); keyboard path (e2e) | None recorded | Sizes matched Figma in the first QA pass (Component sizes table above) | Tested |
+| Finding hint with Cancel | `321:40` | Hint min height 44, Cancel type and 44 px hit area (scan); Cancel is a native button in tab order and calls `cancelLocate` (component); Cancel ends a read with no slip and no error (e2e) | None recorded | 276 px width and glass placement not measured | Behaviour Tested. Visual **Not compared** |
+| New slips (Sent and Heard SOS, I’m safe, Location) | Slip nodes `213:*` family | Band, Open_Mark, honesty text, kicker, coordinates, distance line, Lock_Mark (`quick-components.test.ts`, `quick-slip` tests) | None recorded | No Figma slip variant for Heard Location with distance was compared | Content Tested. Visual **Not compared** |
+| Channel word on Heard quick slips (SOS, I’m safe, Location) | `256:240` (text "call"), `256:273` (text "room"), see the note below | Heard SOS, SAFE and LOCATION slips carry no channel word in the meta line (`quick-components.test.ts`) | Figma's meta line shows a channel word. The app shows none on a heard quick slip | The phone listens on every profile at once (`RX_LISTEN_SCOPE` is `"all"`), so the receive path has no real channel to report. Showing the Figma word would print a guess. Heard TEXT slips already show none. Sent quick slips keep the real channel (`slip.mode`), as Sent TEXT slips do | **Intentional deviation** |
+| Width 390 px, no overflow | all | Card capped at 100% of its container; slots 304 x 40 and 78 x 95 (scan) | None recorded | | Tested in CSS only. Live 390 px screenshot **Not compared** |
+
+Channel word on Heard quick slips (read with Figma `get_metadata`, file `VDyiOLNBAavxsBHP15j1Sj`; these two nodes are not listed in `docs/figma-source-map.md`):
+
+- `256:240` is the text "call" in the meta line of the Heard Location slip `256:230` in New screen 14. The meta line reads Heard, Hop 1, call, 02:16 PM.
+- `256:273` is the text "room" in the meta line of the Heard I’m safe slip `256:266`. The meta line reads Heard, room, 02:12 PM.
+- Deviation: the app prints no channel word on a heard SOS, I’m safe or Location slip. Reason: `RX_LISTEN_SCOPE` is `"all"`, so the decoder listens on every profile at once and nothing on the receive path says which profile carried the frame. Heard TEXT slips follow the same rule. A Sent quick slip shows `slip.mode`, the channel the user sent on.
+- Future change: to show the real channel on heard slips, the `src/audio` decoder would have to put the decoded profile on the frame event. The UI could then print it. Until then this row stays an intentional deviation.
+
+Strings written by the implementer (not from Figma): none added by this task. The `copy.quick` strings are specified by requirement 15 and tested in `copy.test.ts`.
+
+### Manual checks (not verified, no automated test can show them)
+
+These need a real phone. They are not tasks.
+
+- Geolocation permission prompt on iOS (Safari and installed PWA) and on Android (Chrome): wording, one prompt per tap, a slow answer after the prompt, and denial then re-asking. The e2e tests use a scripted fake position, not the real prompt.
+- Real GPS accuracy, time to first fix and the 30 s timeout on hardware, indoors and outdoors.
+- Haptic cues for hold start, hold complete, send and receive (only the DOM and `navigator.vibrate` calls are covered by tests, not the feel; iOS has no vibration).
+- WebKit and iOS audio: sending and hearing an SOS, I’m safe and Location frames, including the hold on a touchscreen without text selection or the callout menu. Playwright runs Chromium only.
+- Screen reader (VoiceOver, TalkBack) reading of the Stamp, the SOS card, the Finding hint and the live-region announcements.
+- A side-by-side visual comparison of each row marked **Not compared** with `256:2` and its node at 390 px.

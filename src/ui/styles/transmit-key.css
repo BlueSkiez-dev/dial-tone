@@ -111,6 +111,19 @@
   opacity: 0.4;
 }
 
+/* Soft: aria-disabled but still pressable. Dimmer than Default, brighter than Disabled,
+   with a dashed inner edge so the state does not rely on opacity alone. */
+.transmit-key[data-state="soft"] .transmit-key-label,
+.transmit-key[data-state="soft"] .transmit-key-sub {
+  opacity: 0.65;
+}
+
+.transmit-key[data-state="soft"]::after {
+  inset: 3px;
+  border: 1px dashed var(--ink-on-key-dim);
+  box-shadow: none;
+}
+
 /* BUSY flash: amber label, brief pulse. Not the Sending or Disabled look. */
 .transmit-key[data-flash="true"] .transmit-key-label {
   color: var(--amber);

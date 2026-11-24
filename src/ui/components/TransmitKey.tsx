@@ -30,6 +30,11 @@ export interface TransmitKeyProps {
    * name is the visible label only. Kept while disabled or sending.
    */
   name?: string;
+  /**
+   * Id of the Status_Window hint that says why a `soft` key does not send. Used only in
+   * the `soft` state, so a natively disabled key never carries a stale reference.
+   */
+  describedBy?: string;
   onTap?: () => void;
 }
 
@@ -49,6 +54,7 @@ export function TransmitKey(props: TransmitKeyProps) {
   const { state } = props;
   const disabled = state === "disabled";
   const sending = state === "sending";
+  const soft = state === "soft";
   const flash = props.flash === true && state === "default";
   const label = sending ? "Sending" : flash ? "Busy" : "Transmit";
   const fill = sending ? clampProgress(props.progress) : 0;
@@ -60,6 +66,8 @@ export function TransmitKey(props: TransmitKeyProps) {
       data-flash={flash ? "true" : undefined}
       disabled={disabled}
       aria-label={props.name}
+      aria-disabled={soft ? "true" : undefined}
+      aria-describedby={soft ? props.describedBy : undefined}
       aria-busy={sending ? "true" : undefined}
       onClick={() => {
         if (!disabled && !sending) props.onTap?.();

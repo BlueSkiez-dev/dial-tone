@@ -220,24 +220,24 @@ describe("Slip", () => {
   });
 
   it("renders all ten types", () => {
-    const g = (kind: GallerySlip["kind"]): GallerySlip => ({
-      kind,
-      id: kind,
-      at: 0,
-      text: "t",
-      hop: 2,
-    });
+    const q = { at: 0, text: "t", bytes: 1, hop: 2 };
+    const relayed: GallerySlip = { kind: "relayed", id: "r", at: 0, hop: 2 };
     const slips: (SlipModel | GallerySlip)[] = [
       sent("1"),
       heard("2"),
-      g("relayed"),
-      g("sos"),
+      relayed,
+      { kind: "sos", id: "sos", ...q },
       { kind: "system", id: "3", at: 0, noticeKey: "unsupported" },
       { kind: "update-ready", id: "4", at: 0 },
       locked("5"),
       noKey("6"),
-      g("location"),
-      g("safe"),
+      {
+        kind: "location",
+        id: "loc",
+        ...q,
+        place: { lat: 1, lon: 2, accuracyM: 3 },
+      },
+      { kind: "safe", id: "safe", ...q },
     ];
     const kinds = slips.map((slip) => {
       const html = renderToString(h(Slip, { slip }));
@@ -408,7 +408,9 @@ describe("Slip", () => {
     expect(read("Slip.tsx")).not.toMatch(red);
     expect(read("SosSlip.css")).toMatch(/--print-sos/);
     const sos = renderToString(
-      h(Slip, { slip: { kind: "sos", id: "s", at: 0, text: "help" } }),
+      h(Slip, {
+        slip: { kind: "sos", id: "s", at: 0, text: "help", bytes: 4, hop: 0 },
+      }),
     );
     expect(sos).toContain("*** SOS ***");
   });

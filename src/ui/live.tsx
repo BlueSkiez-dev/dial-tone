@@ -38,6 +38,19 @@ export function LiveApp({ controller, transport, pwa }: LiveAppProps) {
     if (controller.getState() !== rendered.current) bump(0);
     return off;
   }, [controller]);
+  // A hidden page or a lost focus ends an SOS hold (quick-actions 6.x, 17.1).
+  useEffect(() => {
+    const onHide = () => {
+      if (document.visibilityState === "hidden") controller.sosCancel();
+    };
+    const onBlur = () => controller.sosCancel();
+    document.addEventListener("visibilitychange", onHide);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      document.removeEventListener("visibilitychange", onHide);
+      window.removeEventListener("blur", onBlur);
+    };
+  }, [controller]);
   useEffect(() => {
     document.documentElement.dataset.theme = state.theme;
   }, [state.theme]);

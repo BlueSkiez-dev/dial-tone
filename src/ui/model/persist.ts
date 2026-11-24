@@ -3,6 +3,7 @@ import { PROFILES } from "../../audio/index";
 import { utf8ByteLength, validGroupNameBytes } from "../../protocol/index";
 import {
   type NoticeKey,
+  type QuickPlace,
   SLIP_TEXT_MAX,
   type Slip,
   sanitizeText,
@@ -46,20 +47,37 @@ const NOTICE_KEYS: readonly NoticeKey[] = [
   "key-may-be-cleared",
   "key-gone",
   "key-store-corrected",
+  "location-denied",
+  "location-unavailable",
+  "location-timeout",
+  "location-unsupported",
+  "location-invalid",
 ];
 
 /** Notice keys whose optional `detail` is a Group_Name. Any other key ignores a stored `detail`. */
 const DETAIL_KEYS: readonly NoticeKey[] = ["joined", "left", "key-gone"];
 
-/** The shape written to storage: no relay metadata, passedOn only when true. */
+/**
+ * The shape written to storage: no relay metadata, no `near`, passedOn only when true.
+ * A `sent` slip also loses `place`, so the position of this phone is never stored.
+ * A heard `location` slip keeps its `place` (another person's position).
+ */
 export function storedSlip(slip: Slip): Slip {
-  if (slip.kind === "sent" || slip.kind === "update-ready") return slip;
-  const { relay: _relay, passedOn, ...rest } = slip;
-  return passedOn === true
-    ? ({ ...rest, passedOn: true } as Slip)
-    : (rest as Slip);
+  if (slip.kind === "update-ready") return slip;
+  const {
+    place,
+    relay: _relay,
+    near: _near,
+    passedOn,
+    ...rest
+  } = slip as unknown as Record<string, unknown>;
+  if (slip.kind === "sent") {
+    // `relay` and `near` never exist on a sent slip; `place` is dropped.
+    return rest as unknown as Slip;
+  }
+  const kept = slip.kind === "location" ? { ...rest, place } : rest;
+  return (passedOn === true ? { ...kept, passedOn: true } : kept) as Slip;
 }
-
 function isObject(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
@@ -88,6 +106,26 @@ function passedOnOf(v: Record<string, unknown>): { passedOn?: true } {
   return v.passedOn === true ? { passedOn: true } : {};
 }
 
+const QUICK_KINDS = ["sos", "safe", "location"] as const;
+type QuickKind = (typeof QUICK_KINDS)[number];
+
+/** Latitude -90..90, longitude -180..180, accuracy an integer 0..255. Copies only those three fields. */
+function validPlace(v: unknown): QuickPlace | null {
+  if (!isObject(v)) return null;
+  const { lat, lon, accuracyM } = v;
+  if (typeof lat !== "number" || !Number.isFinite(lat)) return null;
+  if (typeof lon !== "number" || !Number.isFinite(lon)) return null;
+  if (lat < -90 || lat > 90 || lon < -180 || lon > 180) return null;
+  if (
+    typeof accuracyM !== "number" ||
+    !Number.isInteger(accuracyM) ||
+    accuracyM < 0 ||
+    accuracyM > 255
+  )
+    return null;
+  return { lat, lon, accuracyM };
+}
+
 /** Only the listed fields are read; `relay` never is, and a stored `text` on `locked-no-key` is ignored. */
 function validSlip(v: unknown): Slip | null {
   if (!isObject(v)) return null;
@@ -107,6 +145,11 @@ function validSlip(v: unknown): Slip | null {
         group = validGroupHint(v.group);
         if (group === null) return null;
       }
+      let quick: QuickKind | null = null;
+      if (Object.hasOwn(v, "quick")) {
+        quick = QUICK_KINDS.find((k) => k === v.quick) ?? null;
+        if (quick === null) return null;
+      }
       const text = capText(v.text);
       return {
         kind: "sent",
@@ -117,7 +160,37 @@ function validSlip(v: unknown): Slip | null {
         mode: v.mode,
         airtimeMs: air,
         ...(group !== null ? { group } : {}),
+        ...(quick !== null ? { quick } : {}),
+        ...(quick === "sos" && v.sosWhileLocked === true
+          ? { sosWhileLocked: true as const }
+          : {}),
       };
+    }
+    case "sos":
+    case "safe":
+    case "location": {
+      if (typeof v.text !== "string") return null;
+      const hop = validHop(v.hop);
+      if (hop === null) return null;
+      let group: string | null = null;
+      if (Object.hasOwn(v, "group")) {
+        group = validGroupHint(v.group);
+        if (group === null) return null;
+      }
+      const text = capText(v.text);
+      const base = {
+        id,
+        at,
+        text,
+        bytes: utf8ByteLength(text),
+        hop,
+        ...(group !== null ? { group } : {}),
+        ...passedOnOf(v),
+      };
+      if (v.kind !== "location") return { kind: v.kind, ...base };
+      const place = validPlace(v.place);
+      if (place === null) return null;
+      return { kind: "location", ...base, place };
     }
     case "heard": {
       if (typeof v.text !== "string") return null;

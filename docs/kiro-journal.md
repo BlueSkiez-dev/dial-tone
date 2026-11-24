@@ -522,3 +522,138 @@ Final run: typecheck, lint (7 CSS warnings, pre-existing), build, test (119 file
 README replay-limit bullet now says 256 (SEEN_MAX in src/protocol/relay.ts). Removed the PROVISIONAL note on `aadFor` (confirmed by crypto 17.3). Group key bar check words are one `Locked · WORD …` line, wrapping to two lines like Figma 270:375; the 8 px offset is fixed (name y 9.5, words y 24.5). The longest four words need three lines, nothing is clipped. Chips stay in the sheets. Deleted 14 stray root logs. Final: npm test 119 files, 1266 tests; test:e2e 85 passed, no native crash.
 ## 2026-11-22 - crypto copy review
 Reworded six group strings in copy.ts: name too long, offer check line, join body, key-store-corrected, send-failed (now says the text is still in the box). Removed unused `sheet.openText1` and `offer.text`. Added `bar.groupNamed(name)` and used it in GroupKeyBar. Updated tests, e2e specs, crypto requirements and design, and ui-design-qa (Figma overrides). Typecheck, Biome (7 CSS warnings), npm test 119 files, 1268 tests, test:e2e 85 passed.
+
+## 2026-11-23 quick-actions 1.1 location codec
+Added src/protocol/location.ts (encodeLocation/decodeLocation, 7-byte body) and exports. Ran layering.test.ts (11 pass), tsc clean, Biome clean. Codec tests come in 1.3-1.8.
+
+## 2026-11-23 quick-actions 1.2 geo
+Added src/protocol/geo.ts (haversine distance, bearing, 8-point compass) and exports. Ran layering.test.ts (11 pass), Biome clean. Geo tests come in 1.3 and 1.9-1.12.
+
+## 2026-11-23 quick-actions 1.3, 1.4, 1.9
+Added location.test.ts and geo.test.ts (17 pass), location.prop.test.ts Property 1 (round trip, error bound, 3 tests pass), geo.prop.test.ts Property 6 (metric, antipode within 1 m of pi*R, 2 pass).
+
+## 2026-11-23 quick-actions 1.5, 1.10
+Added Property 2 (canonical form, decode range; location.prop 5 pass) and Property 7 (triangle inequality, 1e-3 m tolerance; geo.prop 3 pass).
+
+## 2026-11-23 quick-actions 1.6, 1.11
+Added Property 3 codec part (body length = 7 + note; location.prop 6 pass) and Property 8 (bearing range, compass oracle, totality; geo.prop 6 pass).
+
+## 2026-11-23 quick-actions 1.7, 1.8, 1.12 and 1.10 fix
+Added Properties 4, 5, 9. location.prop 11 pass, geo.prop 7 pass. Finding: Property 7 failed (seed -892549751) near antipodes because haversine is only ~0.06 m accurate there; tolerance raised from 1e-3 m to 0.1 m.
+
+## 2026-11-23 quick-actions checkpoint 2
+src/protocol: 376 tests pass, typecheck clean, lint clean after formatting two new test files.
+
+## 2026-11-23 quick-actions 3.1, 3.3, 3.5
+Added sos-hold.ts (Hold_Guard), staging.ts (reducer, sendBlock, positionAge), near.ts (formatters). Typecheck and Biome clean; no tests yet (3.2, 3.4, 3.6).
+
+## 2026-11-23 quick-actions 3.8
+Added well.ts (wellView for TEXT and staged messages). Typecheck and Biome clean; tests in 3.9.
+
+## 2026-11-23 quick-actions 3.2, 3.4, 3.6, 3.7, 3.10
+Added tests: sos-hold (12), staging (30), near (16 + 3 prop, Property 23). Added quick-send.ts (buildQuickWire). Finding: spec's accuracy-line rule 12.10 had no code, so showsAccuracyLine was added to near.ts for task 11.3 to use.
+
+## 2026-11-23 quick-actions 3.9, 3.14
+Added well.test.ts (6 pass) and sos-hold.prop.test.ts (Property 11, independent oracle, 500 runs, 2 pass). No bugs found.
+
+## 2026-11-23 quick-actions 3.11, 3.12
+Added quick-send.test.ts (11 pass) and staging.prop.test.ts with Property 3 builder part (2 pass, 150 runs each). Size table wire lengths 12/28/19/35 confirmed.
+
+## 2026-11-23 quick-actions 3.13
+Added Property 19 (SOS never sealed, 150 runs) to staging.prop.test.ts. Passes; no sealBody call for any SOS.
+
+## 2026-11-23 quick-actions 3.15
+Added Property 20 (location read window, 200 runs) to staging.prop.test.ts. Passes; staging.ts needed no fix.
+
+## 2026-11-23 quick-actions checkpoint 4
+src/ui/model and src/protocol: 768 tests pass in 74 files, typecheck clean. Biome fixed formatting in 5 new test files.
+
+## 2026-11-23 quick-actions 3.9 fix, 5.1, 6.1, 7.1
+well.test.ts no longer imports from components. Added quick-slip.ts (local QuickSlip type, 5.2 to reconcile), position-reader.ts (real and fake readers), copy.quick plus kicker renames. src/ui: 842 tests pass, typecheck clean. Retried after a network failure.
+
+## 2026-11-23 quick-actions 5.2, 6.2
+Extended Slip union (sos, safe, location) in tape.ts, relay-view and quick-slip; NearView now lives in tape.ts. Added position-reader.test.ts (27 pass). src/ui: 869 tests pass. Two timeouts under load on first full run, clean on rerun.
+
+## 2026-11-23 quick-actions 5.3, 5.4
+persist.ts strips place/near from stored slips and loads sos/safe/location; receive.ts routes quick frames via quickSlipFromBody. src/ui/model: 392 tests pass. Three old receive tests that treated types 1-3 as unreadable moved to type 5.
+
+## 2026-11-23 quick-actions 5.5, 5.6, 7.2
+Added quick-slip, persist, receive and tape tests (78 pass) and Property 10 slip kind mapping (design numbers it 10, not 12). reducer.ts and status.ts now carry staging, SOS guard, flash and cancelable state. src/ui/model: 436 tests pass, typecheck clean.
+
+## 2026-11-23 quick-actions 5.7, 7.3
+Added quick-state.test.ts and copy.test.ts (30 pass) and quick-receive.prop.test.ts (Property 15, 100 runs). Finding: sealed-path property was slow on a cold run (8 s), so its timeout was raised to 60 s.
+
+## 2026-11-23 quick-actions checkpoint 8
+src: 137 files, 1490 tests pass; typecheck clean; lint 0 errors, 7 old warnings.
+
+## 2026-11-23 quick-actions 9.1
+Controller now stages SAFE and LOCATION, runs one Position_Reader read per Location tap (30 s window), keeps own position in memory only, with stale and age timers. main.tsx wires the real reader. src/ui: 945 tests pass, typecheck clean. Controller tests come in 9.6.
+
+## 2026-11-23 quick-actions 9.2
+Controller quick send via buildQuickWire with the staging and age gate re-checked after the async build; sendSos added (never sealed, public until 9.3). Added notice keys quick-too-long and sos-not-sealable. src/ui: 945 tests pass, typecheck clean.
+
+## 2026-11-23 quick-actions 9.3
+SOS guard wired into controller (sosPointer, sosKey, sosCancel, sosConfirm); sendSos is private and only the guard's fire effect calls it. Timer uses wakeAt. src/ui: 945 tests pass. Open: Locked-mode sosOpen announcement has no FlashKey, left for 11.x.
+
+## 2026-11-23 quick-actions 9.4
+onSlip gives one cue per message (VIBRATE_SOS for opened or plain SOS, else VIBRATE_HEARD) and adds near to heard LOCATION slips from in-memory own position. Also removed an old double cue on opened sealed TEXT. src/ui: 945 tests pass, lint 0 errors.
+
+## 2026-11-23 quick-actions 9.5, 9.6, 9.7
+Added window.__dialtone.setFakePosition (gated by ?e2e=1 or dev), controller.quick.test.ts plus harness (38 pass), controller.sos.prop.test.ts (Property 12, 3 pass, about 47 s). No controller bugs found. Open gap: Locked-mode confirm-opened does not announce sosOpen; assigned to 11.2.
+
+## 2026-11-23 quick-actions 9.8
+Added controller.wire.prop.test.ts (Property 13, 60 runs each, about 22 s, 2 pass): SAFE and LOCATION wire shape Open and Locked, real AES-GCM, position within 1.4 m.
+
+## 2026-11-23 quick-actions 9.9
+Added controller.soswire.prop.test.ts (Property 14, 50 runs, 6.7 s, pass): SOS wire is type 3, plain, ttl 7, 12 + Note bytes, no group or place on the slip.
+
+## 2026-11-23 quick-actions 9.10
+Added controller.staging.prop.test.ts (Property 16, 50 runs, pass) against an independent model, including a final Transmit step (sends once when sendable, nothing when reading, no position, stale or off). No source bugs.
+
+## 2026-11-23 quick-actions 9.11
+Added controller.geo.prop.test.ts (Property 17, 3 pass, 7-12 s): getCurrentPosition only inside an accepted Location tap, fixed options, never watchPosition or clearWatch. Harness gained readerFactory and fakeGeolocation. No source bugs.
+
+## 2026-11-23 quick-actions 9.12
+Added controller.storage.prop.test.ts (Property 18, 2 pass, 8.5 s): no own coordinates in any stored value at any precision or encoding, sent LOCATION slips stored without place or near, reload tape clean. No source bugs.
+
+## 2026-11-23 quick-actions 9.13
+Added controller.agegate.prop.test.ts (Property 21, 2 pass, about 26 s): Transmit sends only below STALE_MS with no read running; otherwise nothing goes out, position-old or still-finding shows, staging kept, Transmit key soft state matches the gate.
+
+## 2026-11-23 quick-actions 9.14
+Added controller.stale.prop.test.ts (Property 22, 60 runs, pass) with a lateReader harness helper. No stale, late, cancelled or superseded fix ever goes out. Note: controller has no own 30 s read timer; relies on the reader's timeout.
+
+## 2026-11-23 quick-actions checkpoint 10 fixes
+Full run found two test defects, no product bugs. Property 22: a late fix settles a read once, test model now tracks that (seed -1966838624). Property 18: needle '10' matched inside tape JSON (seed 460111671); needles under 5 chars dropped and a leak sanity test added. Full src: 1543 of 1544 passed before fixes.
+
+## 2026-11-23 quick-actions checkpoint 10
+src: 146 files, 1545 tests pass in 55 s; typecheck clean; lint 0 errors.
+
+## 2026-11-24 quick-actions 11.1, 11.2
+Updated QuickKeys and SosButton, added SosConfirm, updated MessageWell, StatusWindow, TransmitKey. Closed the Locked-mode sosOpen announcement gap with a new flash key sos-confirm-open-locked routed through the status aria-live region. src/ui: 1000 tests pass, typecheck clean. 11.3 must not pass onCancel to QuickKeys (StatusWindow has the Cancel). Follow-up: the unused onCancel prop and its Cancel key were removed from QuickKeys.
+
+## 2026-11-24 quick-actions 11.3
+Slip, SosSlip (new SosSentSlip), Screen, Device and live wired to the quick actions; added sosWhileLocked to Sent slips (persisted). Typecheck clean. First vitest run 999/1000, second showed load timeouts in receive.prop and group-storage.prop that pass alone. Meta line still shows hard-coded room or call words for live quick slips (pre-existing).
+
+## 2026-11-24 quick-actions 11.4
+Added quick-components.test.ts (45), quick-styles.scan.test.ts (20) and a quick-actions block in scan.test.ts. Finding: the scan caught src/audio/quick-actions.slow.test.ts importing from src/ui (layering rule); 12.1 being reworked.
+
+## 2026-11-24 quick-actions 12.1
+Added src/audio/quick-actions.slow.test.ts (15 cases: 3 profiles x SOS, SAFE Open and Locked, LOCATION Open and Locked), real ggwave at 48 kHz, wires built from src/protocol only. Requires at least 1 of 4 runs delivered per case; all 15 pass. TTL constants copied locally, so they will not follow a change in the UI model.
+
+## 2026-11-24 quick-actions 12.2, 13.1-13.4
+Added e2e/quick-actions.spec.ts (15 pass, Chromium, preview build). It caught a real bug: every location-* notice printed the 'Cannot show this' slip because noticeCopy in Slip.tsx lacked the keys; fixed. Not covered: heard quick slips and cues in e2e (fake mic loops one recording). Amended ui-shell, crypto, relay specs and design-system steering.
+
+## 2026-11-24 quick-actions 13.5, 13.6
+Amended figma-source-map.md, ui-design-qa.md (quick-actions QA section; visual match marked Not compared, real-phone checks listed as manual) and README.md (Quick actions section, no delivery claims).
+
+## 2026-11-24 quick-actions final checkpoint 14
+typecheck clean, lint 0 errors, vitest 148 files and 1620 tests, test:props 305, test:slow 82 (218 s), build ok, e2e 100 pass. Fixes: QuickKeys sr-only span margin broke the fluid layout at 360-430 px; slots and gallery e2e assertions updated for the mounted quick keys and SOS slots (ui-shell amendment). No new network calls, no watchPosition in dist.
+
+## 2026-11-24 pre-commit fixes 2 and 3
+Removed the unused onCancel and second Cancel key from QuickKeys. Moved SEND_TTL and SOS_TTL into src/protocol/budget.ts (ui re-exports); the slow test imports them, no scan exception. Finding: heard TEXT slips carry no channel, so fix 1 changed to dropping the hard-coded word on heard quick slips.
+
+## 2026-11-24 pre-commit verification
+Heard quick slips no longer print a channel word (option A). test: 148 files, 1622 pass. test:slow: 12 files, 82 pass. test:e2e: 100 pass. typecheck 0 errors, lint 0 errors. Not committed.
+
+## 2026-11-24 ui-design-qa channel deviation
+Recorded in docs/ui-design-qa.md that heard SOS, SAFE and LOCATION slips show no channel word on purpose (RX_LISTEN_SCOPE is all), overriding Figma 256:240 (Heard Location, 'call') and 256:273 (Heard I'm safe, 'room'). Docs only, no tests run. No Figma node shows a channel word on a heard SOS slip.

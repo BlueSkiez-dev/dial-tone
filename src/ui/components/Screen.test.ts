@@ -40,6 +40,14 @@ const actions: ScreenActions = {
   stayInGroup: noop,
   leaveGroup: noop,
   listenForKey: noop,
+  stageSafe: noop,
+  stageLocation: noop,
+  cancelLocate: noop,
+  clearStage: noop,
+  sosPointer: noop,
+  sosKey: noop,
+  sosCancel: noop,
+  sosConfirm: noop,
 };
 
 function html(name: (typeof GALLERY_NAMES)[number]): string {
@@ -161,7 +169,7 @@ const transmitTag = (out: string) =>
   out.match(/<button[^>]*class="transmit-key"[^>]*>/)?.[0] ?? "";
 
 describe("Screen live group key wiring", () => {
-  it("mounts the bar in every power state and keeps SOS and quick keys empty", () => {
+  it("mounts the bar, the quick keys and the SOS button in every power state", () => {
     const { state } = galleryFixture("ready");
     const states: UiState[] = [
       { ...state, power: "off" },
@@ -176,10 +184,12 @@ describe("Screen live group key wiring", () => {
       expect(out).toMatch(/class="slot slot-group-key"/);
       expect(out).toContain('class="group-key-bar"');
       expect(out).toContain(">Group key</p>");
-      expect(out).toMatch(/data-slot="sos"[^>]*><\/div>/);
-      expect(out).toMatch(/data-slot="quick-keys"[^>]*><\/div>/);
-      expect(out).not.toContain('class="sos-wrap"');
-      expect(out).not.toContain('class="quick-keys"');
+      expect(out).not.toMatch(/data-slot="sos"[^>]*><\/div>/);
+      expect(out).not.toMatch(/data-slot="quick-keys"[^>]*><\/div>/);
+      expect(out).toContain('class="sos-wrap"');
+      expect(out).toContain('class="quick-keys"');
+      // StatusWindow carries the Cancel: QuickKeys gets no cancel key.
+      expect(out).not.toContain("quick-cancel");
     }
   });
 

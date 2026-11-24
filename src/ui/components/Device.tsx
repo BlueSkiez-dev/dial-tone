@@ -17,7 +17,7 @@ export interface DeviceProps {
   tape?: ComponentChildren;
   /** Group key bar. The live app fills it in every power state (crypto Requirement 11.1). */
   groupKey?: ComponentChildren;
-  /** Gallery only: quick keys and SOS. The live app leaves these two slots empty. */
+  /** Quick keys (304 x 40) and SOS (78 x 95, position: relative for the SOS card). Mounted by the live app and the gallery. */
   quickKeys?: ComponentChildren;
   sos?: ComponentChildren;
   /** Direction of the raised signal line pulse. */
@@ -34,8 +34,7 @@ function slotClass(name: string, content: ComponentChildren): string {
 /**
  * The modem body: frosted shell over the circuit board, with the faceplate inside.
  * The three reserved slots (group key bar, quick keys, SOS) collapse to 0 x 0 while empty
- * and return to their Figma size when content is mounted. The live app always mounts the
- * group key bar and never the quick keys or SOS.
+ * and return to their Figma size when content is mounted. The live app mounts all three.
  */
 export function Device(props: DeviceProps) {
   const signal = props.signal ?? "idle";

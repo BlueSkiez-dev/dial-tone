@@ -7,6 +7,7 @@ import type { MicState } from "../audio";
 import { decodeFrame } from "../protocol";
 import type { FakeControls, FakeStartCode } from "./fake-transport";
 import { buildWire } from "./model/send";
+import type { FakeScript } from "./position-reader";
 import "./styles/dev-panel.css";
 
 const MIC_STATES: readonly MicState[] = [
@@ -25,7 +26,24 @@ const START_CODES: readonly FakeStartCode[] = [
 ];
 const SAMPLE_TEXT = "Road 9 is closed. Use the bridge.";
 
-export function DevPanel({ fake }: { fake: FakeControls }) {
+const POSITION_SCRIPTS = [
+  "real",
+  "ok",
+  "denied",
+  "unavailable",
+  "timeout",
+  "invalid",
+  "pending",
+] as const;
+
+export function DevPanel({
+  fake,
+  position,
+}: {
+  fake: FakeControls;
+  position?: (script: FakeScript | null) => void;
+}) {
+  const [pos, setPos] = useState<string>("real");
   const [carrier, setCarrier] = useState(false);
   const [fail, setFail] = useState<FakeStartCode | "">("");
 
@@ -113,6 +131,32 @@ export function DevPanel({ fake }: { fake: FakeControls }) {
           ))}
         </select>
       </label>
+      {position ? (
+        <label class="dev-panel-row">
+          Location read
+          <select
+            value={pos}
+            onChange={(e) => {
+              const v = (e.currentTarget as HTMLSelectElement).value;
+              const kind = POSITION_SCRIPTS.find((k) => k === v) ?? "real";
+              setPos(kind);
+              position(
+                kind === "real"
+                  ? null
+                  : kind === "pending"
+                    ? { kind }
+                    : { kind, delayMs: 500 },
+              );
+            }}
+          >
+            {POSITION_SCRIPTS.map((k) => (
+              <option key={k} value={k}>
+                {k}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : null}
     </details>
   );
 }

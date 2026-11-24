@@ -14,8 +14,10 @@ import {
   openBody,
   parseKeyOffer,
   relayWire,
+  sealBody,
+  utf8ByteLength,
 } from "../protocol/index";
-import { draftView } from "./model/draft";
+
 import {
   createGroupService,
   type GroupEffects,
@@ -23,14 +25,22 @@ import {
   sendModeOf,
 } from "./model/group-model";
 import type { KeyStorePort } from "./model/key-store-port";
+import { nearFor } from "./model/near";
 import {
   createStore,
   type SavedState,
   type StorageLike,
   type Store,
 } from "./model/persist";
+import {
+  buildQuickWire,
+  noteLimit,
+  type QuickBuildError,
+  type QuickType,
+} from "./model/quick-send";
 import { classifyFrame, commitSealed, EMPTY_RECEIVE } from "./model/receive";
 import {
+  type FlashKey,
   initialState,
   reduce,
   SELF_TEST_MS,
@@ -40,12 +50,38 @@ import {
 } from "./model/reducer";
 import { type BuiltWire, buildWire } from "./model/send";
 import { buildSealedWire, type SealedBuildError } from "./model/send-sealed";
+import {
+  type GuardEffect,
+  type GuardEvent,
+  IDLE_GUARD,
+  stepGuard,
+  wakeAt,
+} from "./model/sos-hold";
+import {
+  AGE_TICK_MS,
+  type Fix,
+  LOCATE_MS,
+  reduceStaging,
+  STALE_MS,
+  type StageEffect,
+  type StageEvent,
+  sendBlock,
+} from "./model/staging";
 import { transmitState } from "./model/status";
-import type { Slip } from "./model/tape";
+import type { NoticeKey, QuickPlace, Slip } from "./model/tape";
+import { wellView } from "./model/well";
+import {
+  createPositionReader,
+  type PositionRead,
+  type PositionReader,
+  type ReadErrorCode,
+} from "./position-reader";
 import type { UiTransport } from "./transport-seam";
 
 /** Design parameter: how often `now` advances while a hold or a send is running. */
 export const TICK_MS = 250;
+/** How often `now` advances while the SOS ring fills. */
+export const HOLD_TICK_MS = 100;
 
 export interface Clock {
   now(): number;
@@ -76,6 +112,11 @@ export interface ControllerDeps {
    * order in which opens complete (crypto design, Property 16).
    */
   readonly open?: typeof openBody;
+  /**
+   * Position_Reader for the Location quick action. Defaults to the real one; tests and
+   * the dev panel inject a fake. Read only from a Location tap, never on power-on.
+   */
+  readonly positionReader?: PositionReader;
 }
 
 export interface Controller {
@@ -88,6 +129,24 @@ export interface Controller {
   setChannel(channel: ProfileId): void;
   setDraft(text: string): void;
   transmit(): void;
+  /** "I'm safe" quick key: stages the message in the well. Sends nothing. */
+  stageSafe(): void;
+  /** "Location" quick key: stages a LOCATION and starts one position read. */
+  stageLocation(): void;
+  /** Cancel_Control: cancels the read in progress. */
+  cancelLocate(): void;
+  /** Clear_Control: drops the staged message and keeps the Note as the draft. */
+  clearStage(): void;
+  /**
+   * SOS button events. None of them sends directly: only the Hold_Guard's `fire` effect
+   * reaches the private SOS send, after a 2 s hold or a Send now inside the window.
+   */
+  sosPointer(ev: "down" | "up" | "cancel" | "click"): void;
+  sosKey(ev: "down" | "up" | "repeat"): void;
+  /** Page hidden or blur: ends a hold. */
+  sosCancel(): void;
+  /** "Send now" on the SOS card. */
+  sosConfirm(): void;
   tapeToggle(): void;
   legendToggle(): void;
   sheetOpen(sheet: SheetId): void;
@@ -155,6 +214,7 @@ const REFUSALS: ReadonlySet<string> = new Set([
 
 const VIBRATE_SENT = 30;
 const VIBRATE_HEARD = [40, 60, 40];
+const VIBRATE_SOS = [200, 80, 200, 80, 400];
 
 function hex(bytes: Uint8Array): string {
   let s = "";
@@ -228,17 +288,21 @@ export function createController(deps: ControllerDeps): Controller {
       t < state.connectUntil ||
       t < state.carrier.shownUntil ||
       t < state.errorUntil ||
-      t < state.busyUntil
+      t < state.busyUntil ||
+      state.sos.hold !== null
     );
   };
 
   function scheduleTick(): void {
     if (tickTimer !== null || !holdActive()) return;
-    tickTimer = clock.set(() => {
-      tickTimer = null;
-      notify();
-      scheduleTick();
-    }, TICK_MS);
+    tickTimer = clock.set(
+      () => {
+        tickTimer = null;
+        notify();
+        scheduleTick();
+      },
+      state.sos.hold !== null ? HOLD_TICK_MS : TICK_MS,
+    );
   }
 
   function notify(): void {
@@ -329,7 +393,11 @@ export function createController(deps: ControllerDeps): Controller {
    */
   function syncAirtime(send: (e: UiEvent) => void = dispatch): void {
     if (state.power !== "on") return;
-    const len = draftView(state.draft, sendModeOf(state.group)).wireLength;
+    const len = wellView(
+      state.draft,
+      state.staging,
+      sendModeOf(state.group),
+    ).wireLength;
     if (len === null) return;
     if (state.airtimeByWire[len] !== undefined) return;
     const key = `${state.channel}:${len}`;
@@ -350,10 +418,32 @@ export function createController(deps: ControllerDeps): Controller {
    * A `locked` or `locked-no-key` slip gets no haptic here: its frame got the one cue at
    * arrival (crypto design, "The frame-heard hold").
    */
-  function onSlip(slip: Slip): void {
-    dispatch({ type: "slip", slip, now: clock.now() });
-    if (slip.kind === "heard") cue(VIBRATE_HEARD);
+  function onSlip(slip: Slip, cued: CueMode = "slip"): void {
+    let shown = slip;
+    if (slip.kind === "location") {
+      // Own_Position is read from memory only and never stored (quick-actions 12.8).
+      const near = own === null ? null : nearFor(own, slip.place);
+      shown = near === null ? slip : { ...slip, near };
+    }
+    dispatch({ type: "slip", slip: shown, now: clock.now() });
+    // One cue per message: a sealed frame already cued at arrival (cued "arrival").
+    if (cued === "arrival") return;
+    if (slip.kind === "sos") cue(VIBRATE_SOS);
+    else if (
+      slip.kind === "heard" ||
+      slip.kind === "safe" ||
+      slip.kind === "location" ||
+      cued === "sealed-sos"
+    ) {
+      cue(VIBRATE_HEARD);
+    }
   }
+
+  /**
+   * Who gives the receive cue. "slip": onSlip. "arrival": already given when the sealed
+   * frame arrived. "sealed-sos": a sealed type-3 frame, cued once at the commit.
+   */
+  type CueMode = "slip" | "arrival" | "sealed-sos";
 
   /** What a receive job prints, read when its turn comes. */
   type Print = () => { slip: Slip | null; holdsWire: boolean };
@@ -364,6 +454,7 @@ export function createController(deps: ControllerDeps): Controller {
     readonly print: Print;
     /** The heard wire, kept as Held_Wire when the printed slip can be passed on. */
     readonly wire: Uint8Array | null;
+    readonly cued: CueMode;
   }
 
   /** Receive jobs in arrival order, oldest first. */
@@ -382,11 +473,14 @@ export function createController(deps: ControllerDeps): Controller {
       } catch {
         continue; // a failed job prints nothing and never blocks later ones
       }
-      if (out.slip === null) continue;
+      if (out.slip === null) {
+        if (job.cued === "sealed-sos") cue(VIBRATE_HEARD);
+        continue;
+      }
       // Kept before the dispatch so the first render already finds the wire.
       // Hearing a frame never sends anything.
       if (out.holdsWire && job.wire !== null) held.set(out.slip.id, job.wire);
-      onSlip(out.slip);
+      onSlip(out.slip, job.cued);
     }
   }
 
@@ -400,9 +494,10 @@ export function createController(deps: ControllerDeps): Controller {
     work: Promise<unknown> | null,
     print: Print,
     wire: Uint8Array | null,
+    cued: CueMode = "slip",
   ): void {
     if (disposed) return;
-    const job: Job = { settled: work === null, print, wire };
+    const job: Job = { settled: work === null, print, wire, cued };
     jobs.push(job);
     if (work !== null) {
       const done = (): void => {
@@ -427,7 +522,10 @@ export function createController(deps: ControllerDeps): Controller {
    */
   function onSealed(frame: Frame, wire: Uint8Array): void {
     dispatch({ type: "frame-heard", now: clock.now() });
-    cue(VIBRATE_HEARD);
+    // A sealed SOS defers its one cue to the commit: opened gives VIBRATE_SOS, not
+    // opened gives VIBRATE_HEARD (quick-actions 11.2, 11.6).
+    const sealedSos = frame.header.type === 3;
+    if (!sealedSos) cue(VIBRATE_HEARD);
     const g = groups.active();
     let opened: Uint8Array | null = null;
     const work =
@@ -450,6 +548,7 @@ export function createController(deps: ControllerDeps): Controller {
         return { slip: c.slip, holdsWire: c.holdsWire };
       },
       wire,
+      sealedSos ? "sealed-sos" : "arrival",
     );
   }
 
@@ -604,11 +703,13 @@ export function createController(deps: ControllerDeps): Controller {
           }
         } else {
           dispatch({ type: "start-failed", code: r.error.code });
+          resetQuick();
         }
       },
       () => {
         if (gen === powerGen) {
           dispatch({ type: "start-failed", code: "SEND_UNAVAILABLE" });
+          resetQuick();
         }
       },
     );
@@ -620,6 +721,7 @@ export function createController(deps: ControllerDeps): Controller {
     setInFlight(false);
     // crypto Requirement 5.8: the Pending_Offer goes, its Sheet closes; the group stays.
     groups.powerOff();
+    resetQuick();
     dispatch({ type: "power-tap", now: clock.now() });
     void transport.stop();
   }
@@ -738,7 +840,12 @@ export function createController(deps: ControllerDeps): Controller {
     text: string,
     mode: ProfileId,
     group: string | null,
-  ): Promise<void> {
+    extra: {
+      readonly quick?: QuickType;
+      readonly place?: QuickPlace;
+      readonly sosWhileLocked?: true;
+    } = {},
+  ): Promise<"ok" | "busy" | "failed"> {
     const outcome = await sendWire(built.wire, (airtimeMs, now) => ({
       kind: "sent",
       id: hex(built.messageId),
@@ -748,13 +855,179 @@ export function createController(deps: ControllerDeps): Controller {
       mode,
       airtimeMs,
       ...(group === null ? {} : { group }),
+      ...(extra.quick === undefined ? {} : { quick: extra.quick }),
+      ...(extra.place === undefined ? {} : { place: extra.place }),
+      ...(extra.sosWhileLocked === true
+        ? { sosWhileLocked: true as const }
+        : {}),
     }));
     // Record the sent frame's Message_Key so a passed-on copy of this message,
     // whose bytes differ from the direct echo, is ignored as a duplicate (3.12).
     if (outcome === "ok") markSent(built.wire);
+    return outcome;
   }
 
   let noticeSeq = 0;
+
+  // ---- Quick actions: staging and the Location read (quick-actions 9.1) ----
+  const reader: PositionReader =
+    deps.positionReader ?? createPositionReader(clock);
+  let readCounter = 0;
+  let currentRead: PositionRead | null = null;
+  /** Own_Position. Memory only: never in UiState, never saved. */
+  let own: (Fix & { at: number }) | null = null;
+  let staleTimer: unknown = null;
+  /** `readAt` the stale timer was set for. */
+  let staleFor: number | null = null;
+  let ageTimer: unknown = null;
+
+  /** Transmit, quick keys and SOS may act (quick-actions 4.9). */
+  const quickEnabled = (): boolean =>
+    state.power === "on" &&
+    state.fault === null &&
+    state.tx.phase !== "sending" &&
+    !sendInFlight &&
+    state.group.load !== "pending";
+
+  const READ_NOTICE: Readonly<Record<ReadErrorCode, NoticeKey | null>> = {
+    DENIED: "location-denied",
+    UNAVAILABLE: "location-unavailable",
+    TIMEOUT: "location-timeout",
+    UNSUPPORTED: "location-unsupported",
+    INVALID: "location-invalid",
+    CANCELLED: null,
+  };
+
+  function cancelCurrentRead(): void {
+    const r = currentRead;
+    currentRead = null;
+    r?.cancel();
+  }
+
+  function clearQuickTimers(): void {
+    if (staleTimer !== null) clock.clear(staleTimer);
+    if (ageTimer !== null) clock.clear(ageTimer);
+    staleTimer = null;
+    ageTimer = null;
+    staleFor = null;
+  }
+
+  /** Keeps the stale and Age_Text timers in line with the staged position. No reads. */
+  function syncQuickTimers(): void {
+    const st = state.staging;
+    const pos = st !== null && st.type === "location" ? st.position : null;
+    if (st === null || st.type !== "location" || pos === null) {
+      clearQuickTimers();
+      return;
+    }
+    if (st.stale) {
+      if (staleTimer !== null) clock.clear(staleTimer);
+      staleTimer = null;
+      staleFor = null;
+    } else if (staleFor !== pos.readAt) {
+      if (staleTimer !== null) clock.clear(staleTimer);
+      staleFor = pos.readAt;
+      staleTimer = clock.set(
+        () => {
+          staleTimer = null;
+          if (!disposed) stage({ type: "stale" });
+        },
+        Math.max(0, pos.readAt + STALE_MS - clock.now()),
+      );
+    }
+    if (ageTimer === null) {
+      ageTimer = clock.set(() => {
+        ageTimer = null;
+        if (disposed) return;
+        notify();
+        syncQuickTimers();
+      }, AGE_TICK_MS);
+    }
+  }
+
+  function startRead(readId: number): void {
+    const read = reader.read({ timeoutMs: LOCATE_MS });
+    currentRead = read;
+    void read.result.then(
+      (res) => {
+        if (disposed) return;
+        if (currentRead === read) currentRead = null;
+        if (res.ok) {
+          stage({ type: "fix", readId, fix: res.value, now: clock.now() });
+          return;
+        }
+        if (res.error.code === "CANCELLED") return;
+        const st = state.staging;
+        const current =
+          st !== null &&
+          st.type === "location" &&
+          st.reading &&
+          st.readId === readId;
+        if (!current) return; // cleared, replaced or cancelled meanwhile
+        stage({ type: "read-failed", readId });
+        printReadNotice(res.error.code);
+      },
+      () => {
+        // A reader that rejects counts as an unavailable position.
+        if (disposed) return;
+        if (currentRead === read) currentRead = null;
+        stage({ type: "read-failed", readId });
+      },
+    );
+  }
+
+  function printReadNotice(code: ReadErrorCode): void {
+    const noticeKey = READ_NOTICE[code];
+    if (noticeKey === null) return;
+    const at = clock.now();
+    const slip: Slip = {
+      kind: "system",
+      id: `location-${code}-${at}-${++noticeSeq}`,
+      at,
+      noticeKey,
+    };
+    // DENIED also shows ERROR for 3 s; tx-end with ok false sets it and prints the slip.
+    if (code === "DENIED") {
+      dispatch({ type: "tx-end", now: at, ok: false, slip });
+    } else {
+      dispatch({ type: "slip", slip, now: at });
+    }
+  }
+
+  function runStageEffect(fx: StageEffect): void {
+    switch (fx.type) {
+      case "start-read":
+        startRead(fx.readId);
+        return;
+      case "cancel-read":
+        cancelCurrentRead();
+        return;
+      case "own-position":
+        own = { ...fx.fix, at: fx.at };
+        return;
+      case "say":
+        dispatch({ type: "flash", key: fx.key, now: clock.now() });
+        return;
+    }
+  }
+
+  /** Applies one staging event: state first, then its effects, then the timers. */
+  function stage(e: StageEvent): void {
+    const r = reduceStaging(state.staging, e);
+    dispatch({ type: "stage", staging: r.staging });
+    for (const fx of r.effects) runStageEffect(fx);
+    syncQuickTimers();
+  }
+
+  /** Power off, fault or dispose: no read, no position, no timers, no staging. */
+  function resetQuick(): void {
+    clearGuardTimer();
+    dispatch({ type: "sos-guard", state: IDLE_GUARD });
+    cancelCurrentRead();
+    stage({ type: "power-off" });
+    own = null;
+    clearQuickTimers();
+  }
 
   /**
    * A draft that could not be built: ERROR on the Status_Window, draft kept, no Sent
@@ -792,6 +1065,198 @@ export function createController(deps: ControllerDeps): Controller {
       return await buildSealedWire(text, key, receive.seen);
     } catch {
       return { ok: false, error: { code: "SEAL_FAILED" } };
+    }
+  }
+
+  // ---- Quick actions: the send path (quick-actions 9.2) ----
+
+  const announce = (key: FlashKey): void =>
+    dispatch({ type: "flash", key, now: clock.now() });
+
+  /** A quick send that could not be built: ERROR and a notice. Draft and staging kept. */
+  function onQuickError(code: QuickBuildError, excess: number): void {
+    const at = clock.now();
+    const make = (noticeKey: NoticeKey, detail?: string): Slip => ({
+      kind: "system",
+      id: `${noticeKey}-${at}-${++noticeSeq}`,
+      at,
+      noticeKey,
+      ...(detail === undefined ? {} : { detail }),
+    });
+    let slip: Slip;
+    switch (code) {
+      case "TOO_LONG":
+        slip = make("quick-too-long", String(Math.max(1, excess)));
+        break;
+      case "BAD_POSITION":
+        slip = make("location-invalid");
+        break;
+      case "SOS_NOT_SEALABLE":
+        slip = make("sos-not-sealable");
+        break;
+      default:
+        slip = make("send-failed");
+    }
+    dispatch({ type: "tx-end", now: at, ok: false, slip });
+  }
+
+  /**
+   * Builds and sends a quick message: the staged SAFE or LOCATION (`sos` false) or an
+   * SOS (`sos` true). The caller has checked `quickEnabled` and the age gate.
+   */
+  function startQuick(type: QuickType): void {
+    const mode = sendModeOf(state.group);
+    const group = type !== "sos" && mode === "locked" ? groups.active() : null;
+    const note = state.draft;
+    const st = state.staging;
+    const pos =
+      type === "location" && st !== null && st.type === "location"
+        ? st.position
+        : null;
+    const position =
+      pos === null
+        ? undefined
+        : { lat: pos.lat, lon: pos.lon, accuracyM: pos.accuracyM };
+    const gen = powerGen;
+    setInFlight(true);
+    void (async () => {
+      let built: Awaited<ReturnType<typeof buildQuickWire>>;
+      try {
+        built = await buildQuickWire(
+          {
+            type,
+            note,
+            mode,
+            seen: receive.seen,
+            ...(position === undefined ? {} : { position }),
+            ...(group === null ? {} : { key: group.key }),
+          },
+          { sealBody },
+        );
+      } catch {
+        built = { ok: false, error: { code: "SEAL_FAILED" } };
+      }
+      if (gen !== powerGen) return; // powered off during the build: nothing is sent
+      if (!built.ok) {
+        onQuickError(
+          built.error.code,
+          utf8ByteLength(note) - noteLimit(type, mode),
+        );
+        return;
+      }
+      if (type !== "sos") {
+        // The build may have awaited a seal: the staged message must still be sendable.
+        const cur = state.staging;
+        if (cur === null || cur.type !== type) return;
+        const block = sendBlock(cur, clock.now());
+        if (block !== null) {
+          announce(block === "reading" ? "still-finding" : "position-old");
+          return;
+        }
+      }
+      dispatch({ type: "transmit", now: clock.now() });
+      const outcome = await runSend(
+        built.value,
+        note,
+        state.channel,
+        group?.name ?? null,
+        {
+          quick: type,
+          ...(type === "sos" && mode === "locked"
+            ? { sosWhileLocked: true as const }
+            : {}),
+          ...(position === undefined ? {} : { place: position }),
+        },
+      );
+      if (outcome === "ok") stage({ type: "sent-ok" });
+    })()
+      .catch(() => {
+        if (gen === powerGen) {
+          dispatch({ type: "tx-end", now: clock.now(), ok: false, slip: null });
+        }
+      })
+      .finally(() => {
+        if (gen === powerGen) setInFlight(false);
+      });
+  }
+
+  /**
+   * The SOS `fire` handler. Its only caller is `runGuardEffect` for the guard's `fire`
+   * effect, so an SOS never goes out without the 2 s hold or the Send now confirm.
+   */
+  function sendSos(): void {
+    if (!quickEnabled()) return;
+    const over =
+      utf8ByteLength(state.draft) - noteLimit("sos", sendModeOf(state.group));
+    if (over > 0) {
+      onQuickError("TOO_LONG", over);
+      return;
+    }
+    // A read in progress ends; its result is dropped by readId.
+    const st = state.staging;
+    if (st !== null && st.type === "location" && st.reading) {
+      cancelCurrentRead();
+      if (st.readId !== null) {
+        stage({ type: "read-cancelled", readId: st.readId });
+      }
+    }
+    startQuick("sos");
+  }
+
+  let guardTimer: unknown = null;
+
+  function clearGuardTimer(): void {
+    if (guardTimer !== null) clock.clear(guardTimer);
+    guardTimer = null;
+  }
+
+  function runGuardEffect(fx: GuardEffect): void {
+    switch (fx) {
+      case "fire":
+        sendSos();
+        return;
+      case "confirm-opened":
+        announce(
+          sendModeOf(state.group) === "locked"
+            ? "sos-confirm-open-locked"
+            : "sos-confirm-open",
+        );
+        return;
+      case "confirm-closed":
+        announce("sos-confirm-closed");
+        return;
+      case "hold-started":
+        return; // the ring and the sos-hold hint come from state.sos
+    }
+  }
+
+  /**
+   * Applies one Hold_Guard step: state first, then effects, then the one guard timer,
+   * set from `wakeAt` so a hold fires at HOLD_MS and the window closes at CONFIRM_MS.
+   */
+  function guardStep(e: GuardEvent): void {
+    if (disposed) return;
+    // Only events that start or confirm an SOS need the enabled gate. up, repeat,
+    // cancel and tick must still reach the guard to end a hold or a window.
+    if (
+      (e.type === "down" || e.type === "click" || e.type === "confirm") &&
+      !quickEnabled()
+    ) {
+      return;
+    }
+    const r = stepGuard(state.sos, e, clock.now());
+    dispatch({ type: "sos-guard", state: r.state });
+    for (const fx of r.effects) runGuardEffect(fx);
+    clearGuardTimer();
+    const wake = wakeAt(state.sos);
+    if (wake !== null) {
+      guardTimer = clock.set(
+        () => {
+          guardTimer = null;
+          guardStep({ type: "tick" });
+        },
+        Math.max(0, wake - clock.now()),
+      );
     }
   }
 
@@ -891,7 +1356,21 @@ export function createController(deps: ControllerDeps): Controller {
 
     transmit() {
       // transmitState is disabled while the Key_Store load is pending (crypto 11.6).
-      if (sendInFlight || transmitState(state) !== "default") return;
+      if (sendInFlight) return;
+      const ts = transmitState(state, clock.now());
+      if (ts === "soft") {
+        // A reading, old or missing position: say why, send and read nothing.
+        const block = sendBlock(state.staging, clock.now());
+        if (block !== null) {
+          announce(block === "reading" ? "still-finding" : "position-old");
+        }
+        return;
+      }
+      if (ts !== "default") return;
+      if (state.staging !== null) {
+        startQuick(state.staging.type);
+        return;
+      }
       // Read once, at the tap: length check, sealing and Sent slip (crypto 11.15).
       const mode = sendModeOf(state.group);
       const group = mode === "locked" ? groups.active() : null;
@@ -929,6 +1408,70 @@ export function createController(deps: ControllerDeps): Controller {
     },
 
     holdsWire: (slipId) => held.has(slipId),
+
+    // ---- Quick actions: staging and the Location read ----
+    stageSafe() {
+      if (!quickEnabled()) return;
+      stage({ type: "tap-safe" });
+    },
+
+    stageLocation() {
+      if (!quickEnabled()) return;
+      // The read starts inside this handler (a start-read effect), once per accepted tap.
+      stage({ type: "tap-location", readId: ++readCounter, now: clock.now() });
+    },
+
+    cancelLocate() {
+      const st = state.staging;
+      if (st === null || st.type !== "location" || !st.reading) return;
+      if (st.readId === null) return;
+      cancelCurrentRead();
+      stage({ type: "read-cancelled", readId: st.readId });
+    },
+
+    clearStage() {
+      if (state.staging === null) return;
+      stage({ type: "clear" });
+    },
+
+    sosPointer(ev) {
+      switch (ev) {
+        case "down":
+          guardStep({ type: "down", src: "pointer" });
+          return;
+        case "up":
+          guardStep({ type: "up", src: "pointer" });
+          return;
+        case "cancel":
+          guardStep({ type: "cancel" });
+          return;
+        case "click":
+          guardStep({ type: "click" });
+          return;
+      }
+    },
+
+    sosKey(ev) {
+      switch (ev) {
+        case "down":
+          guardStep({ type: "down", src: "key" });
+          return;
+        case "up":
+          guardStep({ type: "up", src: "key" });
+          return;
+        case "repeat":
+          guardStep({ type: "repeat" });
+          return;
+      }
+    },
+
+    sosCancel() {
+      guardStep({ type: "cancel" });
+    },
+
+    sosConfirm() {
+      guardStep({ type: "confirm" });
+    },
 
     passOn(slipId) {
       // The draft plays no part: only power, fault and an in-flight send gate it.
@@ -1023,6 +1566,9 @@ export function createController(deps: ControllerDeps): Controller {
       disposed = true;
       jobs.length = 0;
       clearSelfTest();
+      cancelCurrentRead();
+      clearQuickTimers();
+      clearGuardTimer();
       if (tickTimer !== null) clock.clear(tickTimer);
       tickTimer = null;
       store?.flush();

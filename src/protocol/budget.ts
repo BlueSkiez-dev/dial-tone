@@ -11,6 +11,13 @@ export const CRC_LEN = 2;
 export const MAX_FRAMES = 16;
 export const MAX_HOP = 15;
 export const MAX_TTL = 15;
+/**
+ * Number of pass-ons a sent message survives. A message sent with TTL 3 can be
+ * relayed three times and no more. The relay spec owns the rule.
+ */
+export const SEND_TTL = 3;
+/** Pass-ons an SOS survives. At most MAX_TTL (15). Sits beside SEND_TTL (3). */
+export const SOS_TTL = 7;
 /** Group_Key length in bytes (AES-128). */
 export const GROUP_KEY_LEN = 16;
 /** Longest Valid_Group_Name in UTF-8 bytes (design parameter). */

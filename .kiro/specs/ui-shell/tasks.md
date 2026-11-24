@@ -427,6 +427,21 @@ Ground rules for every task:
     - Keep `scan.test.ts` passing. Run `npm.cmd run typecheck`, `npm.cmd run lint`, `npm.cmd test` and `npm.cmd run test:e2e`, with Playwright starting its own servers and `workers: 1` unchanged. Fix failures in `src/ui`.
     - _Requirements: 22.1, 22.2, 22.3, 22.4, 22.5, 22.6, 22.7, 22.8, 22.9_
 
+- [ ] 11. Quick-actions amendments (Reserved_Slots, quick slips, tape storage)
+  - Added by `quick-actions` task 13.1. It is numbered 11 to avoid renumbering and listed before task 8. The work is done by the tasks of `.kiro/specs/quick-actions/tasks.md`, and these entries only track it here. `quick-actions` supersedes the ui-shell statements named below. Do not edit `src/protocol`.
+
+  - [ ] 11.1 Mount the Reserved_Slots that tasks 4.1 and 4.9 left empty
+    - The quick keys slot (304 x 40, Figma `273:188`) and the SOS slot (78 x 95, Figma `273:208`) now hold the `QuickKeys` and the `SosButton` in the live app, in every power state, as amended Requirements 15.1 and 15.3 state. The `e2e/slots.spec.ts` checks keep the collapsed case for a slot whose feature is not mounted, and add the mounted case with the Transmit key at its Figma width (1 px tolerance). Implemented by `quick-actions` tasks 9 to 12. Task 4.1 stays ticked and is not edited.
+    - _Requirements: 15.1, 15.3 (as amended by `quick-actions` 18.1, 17.1)_
+
+  - [ ] 11.2 Print Quick_Slips and apply the amended receive rules
+    - The live Tape prints `sos`, `safe` and `location` slips and still no Relayed slip (amended 15.4). `receiveFrame` follows amended 7.5: types 1 to 3 print Quick_Slips (with the Lock_Mark when sealed and opened), a sealed frame that is not opened prints a Locked_No_Key_Slip, and RESEND_REQUEST and unknown types keep the System notice. A sealed type-3 frame gives one cue after `openBody` returns (`VIBRATE_SOS` when it opens, `VIBRATE_HEARD` when it does not), never two. Implemented by `quick-actions` tasks 5 and 8 to 10, with the `slipKindFor` mapper in `src/ui/model/quick-slip.ts`.
+    - _Requirements: 7.5, 15.4 (as amended by `quick-actions` 18.1, 18.2, 18.8, 11.9)_
+
+  - [ ] 11.3 Extend the stored tape and the send path
+    - `parseSaved` accepts the kinds `sos`, `safe` and `location` as amended 16.3 states, and stores no distance or direction (`quick-actions` task 5.3). Only TEXT, SAFE and LOCATION follow the Send_Mode and SOS is always sent open (amended 6.2 and 6.7, `quick-actions` task 4 and 22), and the Gallery fixtures move to the live `Slip` type (`quick-actions` task 5.2). Task 2.7 and its Property 8 stay ticked, and the `quick-actions` tests extend them.
+    - _Requirements: 6.2, 6.7, 16.3 (as amended by `quick-actions` 18.3, 18.6)_
+
 - [x] 8. Final checkpoint
   - [x] 8.1 Run everything and report
     - This checkpoint was unticked so it re-runs last, after tasks 9.11 and 10.1. The earlier report is stale. Replace it.
@@ -447,6 +462,7 @@ Ground rules for every task:
 - Task 9 (visual fidelity, requirement 21) was added later. It is numbered 9 to avoid renumbering, and listed before task 8 so the final checkpoint stays last. Its tests are required like the rest. Sub-task 9.9 (visual refinement pass) was added after 9.8 and runs before 8.1, which stays last. Sub-task 9.10 (brighter Scope band lines, a user-approved exception pending the Figma update) was added after 9.9 and also runs before 8.1. Sub-task 9.11 (band-line docs aligned with the updated Figma) was added after 9.10.
 - Task 10 (fluid layout, requirement 22) was added after task 9. It is numbered 10 to avoid renumbering and listed before task 8. Task 10.1 runs after 9.11 because both touch `scope.css`.
 - Task 8.1 was unticked so the final checkpoint re-runs last, after 9.11 and 10.1.
+- Task 11 (quick-actions amendments) was added by `quick-actions` task 13.1. It is numbered 11 to avoid renumbering and listed before task 8. Its boxes track work done under `quick-actions`.
 - Never commit. The user commits once when the spec is done.
 - Use `npm.cmd` and `npx.cmd` only.
 
@@ -478,7 +494,8 @@ Ground rules for every task:
     { "id": 20, "tasks": ["9.10"] },
     { "id": 21, "tasks": ["9.11"] },
     { "id": 22, "tasks": ["10.1"] },
-    { "id": 23, "tasks": ["8.1"] }
+    { "id": 23, "tasks": ["11.1", "11.2", "11.3"] },
+    { "id": 24, "tasks": ["8.1"] }
   ]
 }
 ```

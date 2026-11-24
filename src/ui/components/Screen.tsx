@@ -1,11 +1,11 @@
 import type { SpectrumSource } from "../../audio/index";
 import type { Controller } from "../controller";
-import { draftView } from "../model/draft";
 import type { GalleryExtras } from "../model/gallery";
 import { sendModeOf } from "../model/group-model";
 import type { UiState } from "../model/reducer";
 import { relayView, type SlipRelayView } from "../model/relay-view";
 import { formatKHz, scopeWindow } from "../model/scope-map";
+import { holdProgress } from "../model/sos-hold";
 import {
   listenState,
   signalDirection,
@@ -14,6 +14,7 @@ import {
   transmitState,
 } from "../model/status";
 import type { Slip as SlipModel } from "../model/tape";
+import { wellView } from "../model/well";
 import { App } from "./App";
 import { ChannelModeNote, ChannelSwitch, QuietNotice } from "./ChannelSwitch";
 import { channelCopy } from "./channel-copy";
@@ -24,7 +25,7 @@ import {
   type KeySheetContext,
 } from "./KeySheets";
 import { ListenLatch } from "./ListenLatch";
-import { MessageWell } from "./MessageWell";
+import { MessageWell, stampOf } from "./MessageWell";
 import { Notice } from "./Notice";
 import { QuickKeys } from "./QuickKeys";
 import { Rocker } from "./Rocker";
@@ -38,7 +39,8 @@ import {
 } from "./SheetContent";
 import { Slip } from "./Slip";
 import { SosButton } from "./SosButton";
-import { StatusWindow } from "./StatusWindow";
+import { SosConfirm } from "./SosConfirm";
+import { HINT_ID, StatusWindow } from "./StatusWindow";
 import type { MicSheetReason } from "./sheet-copy";
 import { Tape } from "./Tape";
 import { TransmitKey, transmitName } from "./TransmitKey";
@@ -72,6 +74,14 @@ export type ScreenActions = Pick<
   | "stayInGroup"
   | "leaveGroup"
   | "listenForKey"
+  | "stageSafe"
+  | "stageLocation"
+  | "cancelLocate"
+  | "clearStage"
+  | "sosPointer"
+  | "sosKey"
+  | "sosCancel"
+  | "sosConfirm"
 >;
 
 /** Hooks for the PWA runtime (task 5.3). Absent hooks leave the buttons inert or hidden. */
@@ -216,11 +226,20 @@ export function Screen(props: ScreenProps) {
   // One Send_Mode per render: the bar, the meter, the airtime and the Transmit name all
   // read it here, so no render mixes the two modes (crypto Requirement 11.7).
   const mode = sendModeOf(state.group);
-  const draft = draftView(state.draft, mode);
+  const draft = wellView(state.draft, state.staging, mode);
   const airtimeMs =
     draft.wireLength === null
       ? null
       : (state.airtimeByWire[draft.wireLength] ?? null);
+  const stamp = extras ? null : stampOf(state.staging, now);
+  // Quick keys and SOS may act (quick-actions 4.9). The Controller checks again.
+  const quickOff =
+    state.power !== "on" ||
+    state.fault !== null ||
+    state.tx.phase === "sending" ||
+    state.group.load === "pending";
+  const reading =
+    state.staging?.type === "location" && state.staging.reading === true;
   const sending = state.tx.phase === "sending";
   const progress =
     sending && state.tx.airtimeMs
@@ -272,6 +291,7 @@ export function Screen(props: ScreenProps) {
           power={state.power}
           legendOpen={state.legendOpen}
           onLedTap={actions.legendToggle}
+          onCancel={actions.cancelLocate}
         />
       }
       scope={
@@ -301,15 +321,17 @@ export function Screen(props: ScreenProps) {
           meter={draft.meter}
           airtimeMs={airtimeMs}
           disabled={state.power === "off"}
+          stamp={stamp ? { ...stamp, onClear: actions.clearStage } : null}
         />
       }
       transmit={
         <TransmitKey
-          state={transmitState(state)}
+          state={transmitState(state, now)}
           airtimeMs={airtimeMs}
           progress={progress}
           flash={transmitFlash(state, now)}
           name={transmitName(state.group)}
+          describedBy={HINT_ID}
           onTap={actions.transmit}
         />
       }
@@ -325,11 +347,45 @@ export function Screen(props: ScreenProps) {
           />
         ) : null
       }
-      quickKeys={extras?.showQuickKeys ? <QuickKeys /> : null}
+      quickKeys={
+        extras ? (
+          extras.showQuickKeys ? (
+            <QuickKeys />
+          ) : null
+        ) : (
+          // StatusWindow already carries the Cancel_Control: no onCancel here.
+          <QuickKeys
+            disabled={quickOff}
+            pressed={state.staging?.type ?? null}
+            busy={reading}
+            onSafe={actions.stageSafe}
+            onLocation={actions.stageLocation}
+          />
+        )
+      }
       sos={
-        extras?.showSosSlot ? (
-          <SosButton state={sosState(extras)} progress={extras.sosRing} />
-        ) : null
+        extras ? (
+          extras.showSosSlot ? (
+            <SosButton state={sosState(extras)} progress={extras.sosRing} />
+          ) : null
+        ) : (
+          <>
+            <SosButton
+              state={
+                quickOff
+                  ? "disabled"
+                  : state.sos.hold !== null
+                    ? "holding"
+                    : "default"
+              }
+              progress={holdProgress(state.sos, now)}
+              describedBy={HINT_ID}
+              onPointer={actions.sosPointer}
+              onKey={actions.sosKey}
+            />
+            <SosConfirm sos={state.sos} onSend={actions.sosConfirm} now={now} />
+          </>
+        )
       }
       tape={
         <>

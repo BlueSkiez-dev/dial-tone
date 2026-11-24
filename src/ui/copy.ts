@@ -43,8 +43,8 @@ export const copy = {
     later: "Later",
     restartNow: "Restart now",
     sos: "*** SOS ***",
-    safeStamp: "I’M SAFE",
-    locationStamp: "LOCATION",
+    safeKicker: "I’M SAFE",
+    locationKicker: "LOCATION",
     systemTitle: (title: string) => `Dial Tone · ${title}`,
     updateTitle: "Dial Tone · Update ready",
     /** Figma 270:462. */
@@ -309,10 +309,97 @@ export const copy = {
         title: "Group key",
         text: "The group key bar was out of date. It now shows what’s saved on this phone.",
       },
+      /** Quick send over the limit. The slip `detail` is the byte excess. */
+      "quick-too-long": {
+        title: "Couldn’t send",
+        text: (excess: string) =>
+          `The message is ${excess} ${excess === "1" ? "byte" : "bytes"} too long. Shorten the note.`,
+      },
+      /** Requirement 22.4: a defect path, never a user path. */
+      "sos-not-sealable": {
+        title: "Couldn’t send",
+        text: "Nothing was sent. An SOS is sent open, never locked.",
+      },
       /** Req 8.14, wording Draft; title from the design. */
       "send-failed": {
         title: "Couldn’t send",
         text: "The message couldn’t be locked, so it wasn’t sent. Your text is still in the box.",
+      },
+    },
+  },
+  /**
+   * Quick actions (quick-actions spec, design "copy.quick"). Honesty copy lives only here
+   * (Requirement 15.1). Names only Room, Call and Quiet, claims no delivery, and says
+   * "emergency services" only in the negated sentence of `sosHonesty`.
+   */
+  quick: {
+    safeKey: "I’m safe",
+    locationKey: "Location",
+    /** Figma 321:8: the label of the I’m safe Stamp in the well. */
+    stampSafe: "I’m safe.",
+    /** Figma 256:217. */
+    sosLabel: "Hold 2 s",
+    sosName: "SOS, hold 2 seconds to send",
+    /** Requirement 15.9: exact. Defined once (Requirement 21.8). */
+    sosOpen: "SOS is sent open so anyone nearby can read it.",
+    /** Requirement 15.2: exact, first part of Figma 321:35. */
+    sosHonesty:
+      "It reaches only phones running Dial Tone within earshot, or phones that pass it on. It does not call emergency services.",
+    /** Requirement 15.2: exact, second part of Figma 321:35. SOS card only. */
+    sosHoldTip: "Hold SOS for 2 s to send without this step.",
+    sosConfirmOpen: "Send SOS now is available for 5 seconds",
+    sosConfirmClosed: "Send SOS now is no longer available",
+    sendNow: "Send SOS now",
+    /** Requirement 15.3. */
+    locationHonesty:
+      "A position may need a clear view of the sky and may be inaccurate.",
+    finding: "Finding your position…",
+    stillFinding: "Still finding your position…",
+    positionOld: "Position is old. Tap Location to refresh.",
+    cancel: "Cancel",
+    cancelName: "Cancel finding position",
+    searchCancelled: "Position search cancelled",
+    clearName: "Clear staged message",
+    /** Figma 321:22: the Old_Chip text. */
+    old: "OLD",
+    ageNow: "position from <1 min ago",
+    ageMinutes: (n: number) => `position from ${n} min ago`,
+    /** Requirement 22.4: a defect path, never a user path. */
+    sosNotSealable: "Nothing was sent. An SOS is sent open, never locked.",
+    inaccurate: "Position may be inaccurate",
+    compareHint: "Tap Location to compare.",
+    atYourPosition: "At your position",
+    stagedSafe: "I’m safe is staged. Transmit sends it.",
+    stagedLocation: "Location is staged. Transmit sends it.",
+    alreadyStaged: "Already staged.",
+    cleared: "Staged message cleared.",
+    /** Status_Window hint text by hint key. */
+    hints: {
+      finding: "Finding your position…",
+      "still-finding": "Still finding your position…",
+      "position-old": "Position is old. Tap Location to refresh.",
+    },
+    /** Requirement 9.1 to 9.5, plain sentences (9.8). */
+    notices: {
+      locationDenied: {
+        title: "Location",
+        text: "Location is blocked for this app. Allow it in the browser settings, then tap Location again.",
+      },
+      locationUnavailable: {
+        title: "Location",
+        text: "No position fix was found. Try a place with a clear view of the sky.",
+      },
+      locationTimeout: {
+        title: "Location",
+        text: "Finding your position took too long (30 seconds). Try a place with a clear view of the sky.",
+      },
+      locationUnsupported: {
+        title: "Location",
+        text: "This browser cannot give a position.",
+      },
+      locationInvalid: {
+        title: "Location",
+        text: "The position was not valid.",
       },
     },
   },
@@ -360,6 +447,23 @@ export const copy = {
       "too-long": "Message is too long to send. Shorten it.",
       /** Figma State 07 (277:2). Gallery only until the SOS spec. */
       "sos-hold": "Keep holding to send SOS…",
+      /** Quick actions: same words as copy.quick (a test keeps them equal). */
+      finding: "Finding your position…",
+      "still-finding": "Still finding your position…",
+      "position-old": "Position is old. Tap Location to refresh.",
+      "search-cancelled": "Position search cancelled",
+      "sos-heard": "SOS heard",
+      "staged-safe": "I’m safe is staged. Transmit sends it.",
+      "staged-location": "Location is staged. Transmit sends it.",
+      "already-staged": "Already staged.",
+      "already-reading": "Already finding your position…",
+      cleared: "Staged message cleared.",
+      /** Announce-only. Never shown as the visible hint. */
+      "sos-confirm-open": "Send SOS now is available for 5 seconds",
+      /** Announce-only. Open text, then the SOS_Open_Notice (Requirement 21.2, Locked only). */
+      "sos-confirm-open-locked":
+        "Send SOS now is available for 5 seconds. SOS is sent open so anyone nearby can read it.",
+      "sos-confirm-closed": "Send SOS now is no longer available",
     },
   },
 } as const;

@@ -78,7 +78,7 @@ graph TD
 
 Layering follows `structure.md`. `src/protocol` imports only siblings. `src/ui/model` imports `src/protocol` only through `index.ts` and imports no DOM and no Preact. Only `src/ui/key-store.ts` and `src/ui/main.tsx` touch IndexedDB and `navigator.storage`. `src/audio` is unchanged.
 
-### Receive path (sealed TEXT)
+### Receive path (sealed types 0 to 3)
 
 ```mermaid
 sequenceDiagram
@@ -619,6 +619,15 @@ export function buildKeyScreech(
 4. `sealBody(key, { messageId, type: 0, index: 0, total: 1 }, chunk)`; error: `SEAL_FAILED` (the controller prints the notice and sends nothing; there is no open fallback, Requirement 8.14).
 5. `makeFrames({ type: 0, encrypted: true, hop: 0, ttl: SEND_TTL, messageId }, [sealed])`, then `encodeFrame`. The wire length is exactly `N + frameOverhead(1) + TAG_LEN`, at most 140.
 
+Quick messages (`quick-actions`, Requirements 8.18 to 8.20). `buildSealedWire` stays the TEXT builder. SAFE and LOCATION are sealed by `buildQuickWire` in `src/ui/model/quick-send.ts`, which calls the same injected `sealBody` with `{ messageId, type, index: 0, total: 1 }`. It therefore uses the same `ivFor` and the same 10-byte `aadFor`, which holds the type, so the type of a sealed quick message is authenticated and a sealed SAFE frame retyped to LOCATION fails with `OPEN_FAILED` (Requirement 17.3). No header byte and no IV byte is added. Sizes, with `frameOverhead(1)` 12 and TAG_LEN 16:
+
+| Message | Open | Sealed | Note limit open | Note limit sealed |
+|---|---|---|---|---|
+| SAFE, no Note | 12 | 28 | 128 | 112 |
+| LOCATION, no Note (7-byte body) | 19 | 35 | 121 | 105 |
+
+The sealed Note limit of a LOCATION is `plaintextCapacity({ encrypted: true, multi: false })` (112) minus the 7-byte Location_Body, so 105. SOS is never sealed: `sealedFor("sos", mode)` is false in every Send_Mode, a request to seal one returns `SOS_NOT_SEALABLE`, and `sealBody` has zero calls for it. Every statement in this design that a message follows the Send_Mode applies to TEXT, SAFE and LOCATION only (`quick-actions` Requirement 18.6).
+
 Multi-frame sealing (Requirement 8.11) is supported by the same loop shape (`sealBody` once per chunk, same ID and total, own index), but the live app only builds single frames, as `ui-shell` does today. A multi-frame builder is tested at the `sealBody` level by Property 1.
 
 `messageKey(messageId, index)` (Message_Key_Helper, a `frame-protocol` amendment by Requirement 22.9): `frame.ts` already builds the Message_Key in `frameKey(frame)`. The design adds `export function messageKey(messageId: Uint8Array, index: number): string` to `frame.ts` (lowercase hex of the ID, a colon, the index in decimal) and makes `frameKey(frame)` return `messageKey(frame.header.messageId, frame.header.index)`. The format does not change. The Protocol_Index exports it, and the `frame-protocol` Requirements 2.11 and 14.5 and the Frame_Codec glossary entry record it. The controller uses `messageKey` for every Relay_State check: the ID-collision check of the sealed build, `markSeen` of the sent frame and of the own key screech, and the dedupe in `classifyFrame`. This lets the send path test a candidate ID before a frame exists. A unit property checks `messageKey(f.header.messageId, f.header.index) === frameKey(f)` for all decoded frames.
@@ -662,8 +671,8 @@ transmit() {
 ```ts
 export type Action =
   | { kind: "none" }                                      // own echo, duplicate
-  | { kind: "slip"; slip: Slip; holdsWire: boolean }      // open TEXT, unreadable, unsupported
-  | { kind: "sealed"; frame: Frame }                      // encrypted TEXT, needs openBody
+  | { kind: "slip"; slip: Slip; holdsWire: boolean }      // open TEXT, unreadable, unsupported (open quick frames: quick-actions)
+  | { kind: "sealed"; frame: Frame }                      // encrypted type 0 to 3, needs openBody
   | { kind: "key-offer"; frame: Frame };                  // type 4
 
 /** Sync. Applies ownEcho and the Relay_State (markSeen) before anything async starts. */
@@ -681,8 +690,8 @@ export function commitSealed(
 `classifyFrame`:
 - `ownEcho`: `none`. Message_Key already in `seen`: `none`. Otherwise `markSeen` now.
 - Type 4: `key-offer`. The classifier returns it even for a frame that `decodeFrame` could not produce, because only decoded frames reach it.
-- Encrypted TEXT: `sealed`.
-- Encrypted frame of another type, or any unencrypted type other than TEXT and 4: the existing `unreadable` and `unsupported` System slips (Requirement 10.7).
+- Encrypted type 0 to 3 (TEXT, LOCATION, SAFE, SOS): `sealed`. `quick-actions` Requirement 18.2 widens this from TEXT only.
+- Encrypted frame of type 4 or 5 or an unknown type, or any unencrypted type other than types 0 to 3 and 4 (an unencrypted type 1 to 3 prints its Quick_Slip, see `quick-actions`): the existing `unreadable` and `unsupported` System slips (Requirement 10.7).
 - Unencrypted TEXT: the existing Heard path, now with the Open_Mark decided at render time.
 
 Controller frame branch:
@@ -695,9 +704,10 @@ case "frame": {
   if (a.kind === "none") return;
   if (a.kind === "slip") { enqueue(() => a.slip, a.holdsWire ? ev.wire : null); return; }
   if (a.kind === "key-offer") { onKeyOffer(a.frame); return; }
-  // sealed: receive cues at arrival, then capture the key and group name
+  // sealed: frame-heard and the cue at arrival, then capture the key and group name.
+  // Type 3 (SOS) gives no cue here: its one cue comes after openBody returns (quick-actions 11.9, 18.8).
   dispatch({ type: "frame-heard", now: clock.now() });
-  cue(VIBRATE_HEARD);
+  if (a.frame.header.type !== SOS) cue(VIBRATE_HEARD);
   const g = groups.active();
   const work = g ? openBody(g.key, a.frame).then((o) => (o.ok ? o.value : null)) : Promise.resolve(null);
   enqueue(async () => {
@@ -718,6 +728,7 @@ A rejected `make()` is caught inside the chain so one failure never blocks later
 `commitSealed` rules:
 - Single frame (`total` 1): `opened !== null` gives a `locked` slip (text through `sanitizeText`, `bytes = opened.length`, `hop`, `group`, `relay` meta, id `frameKey`); `opened === null` gives a `locked-no-key` slip (no text, no byte of the body kept). This covers a wrong key, a tampered body, and no Active_Group (Requirements 10.2, 10.3, 10.11).
 - Multi-frame: `opened` chunks go into `partial[msgHex]` as frames whose body is the plaintext chunk. The first failure (or no group) prints one `locked-no-key` slip, deletes the partial entry, adds `msgHex` to `closed`, and later frames of that ID print nothing (Requirement 10.13). When all indexes are present, `reassemble` yields one `locked` slip and `msgHex` joins `closed`. Nothing prints before then (Requirement 10.12). `reassemble` never sees a sealed body (Requirement 10.6).
+- Types 1 to 3 (LOCATION, SAFE, SOS) follow the same rules with the types of `quick-actions` in place of TEXT: `opened !== null` gives the Quick_Slip of the header type with `group` for the Lock_Mark, and `opened === null` gives a `locked-no-key` slip that shows no type (`relay` 4.13). A sealed multi-frame frame of types 1 to 3 keeps the `unsupported` notice. The Locked_No_Key_Slip covers types 0 to 3.
 - The decoded text of a failed frame is never computed: `commitSealed` does not call `TextDecoder` on a body whose `opened` is null (Requirement 10.5).
 - `holdsWire` is `canRelay(frame.header)` for single frames, so a sealed message with `ttl >= 1` and `hop < 15` can be passed on (Requirement 21.2).
 
@@ -749,7 +760,8 @@ The change:
 - `UiEvent` gains `{ type: "frame-heard"; now: number }`. The reducer case is `if (s.power !== "on") return s; return { ...s, connectUntil: e.now + CONNECT_HOLD_MS };`. It prints nothing.
 - The `slip` case extends its hold rule from `kind === "heard"` to `kind` in `heard`, `locked` or `locked-no-key`, through one helper `holdsConnect(kind)`. The rule stays in one place.
 - KEY_OFFER: `onKeyOffer` dispatches `frame-heard` at arrival, before any slip is queued, and calls `cue(VIBRATE_HEARD)` once. This covers the cases where no slip prints (a repeat of the Pending_Offer, Requirement 7.1) and the `key-offer`, `key-offer-same` and `key-offer-bad` System_Slips, which do not set the hold through the `slip` case (Requirement 16.1, 16.2).
-- Sealed TEXT: the controller dispatches `frame-heard` and calls `cue(VIBRATE_HEARD)` at arrival, in the synchronous frame branch, before `openBody` resolves. The Locked_Slip or Locked_No_Key_Slip printed later also passes through the `slip` case, which re-arms the same hold from its own `now`; the hold is a timestamp, so this only extends it. `onSlip` gives no second haptic for `locked` and `locked-no-key` slips, because the cue was given at arrival.
+- Sealed type 3 (SOS): the controller dispatches `frame-heard` at arrival, which starts the RD and `CONNECT` hold, and gives no haptic cue there. The `enqueue` work calls `cue` once after `openBody` has returned (or after it is known that no Active_Group exists): `VIBRATE_SOS` if the frame opened, `VIBRATE_HEARD` if it did not, never both (`quick-actions` Requirements 11.9 and 18.8). This phone never sends a sealed SOS, so the case comes only from another build.
+- Sealed TEXT, LOCATION and SAFE (types 0 to 2): the controller dispatches `frame-heard` and calls `cue(VIBRATE_HEARD)` at arrival, in the synchronous frame branch, before `openBody` resolves. The Locked_Slip or Locked_No_Key_Slip printed later also passes through the `slip` case, which re-arms the same hold from its own `now`; the hold is a timestamp, so this only extends it. `onSlip` gives no second haptic for `locked` and `locked-no-key` slips, because the cue was given at arrival.
 - An open Heard slip keeps today's path unchanged.
 - Under `prefers-reduced-motion: reduce` the signal line pulse is already dropped by the existing CSS; RD and `CONNECT` stay. The `key-offer` slip carries `relay: { hop, ttl, multi: false, keyOffer: true }` so `relayView` returns the reason `key-offer`. `holdsWire` is false, so no Held_Wire exists (Requirements 4.10, 5.4).
 
@@ -1291,7 +1303,7 @@ Generators:
 | `UiTransport.send` returns an error for a screech | group service | Reason shown in the share sheet until the next tap; no slip; no retry | 4.8, 4.9, 4.11 |
 | Channel is Call | share sheet | "Play key screech" disabled with the reason | 4.6 |
 | `openBody` fails, or no group | receive queue | One `locked-no-key` slip, no text, body never decoded | 10.3, 10.5, 10.11 |
-| Sealed frame of a type other than TEXT | receive queue | `unreadable` notice, `openBody` not called | 10.7 |
+| Sealed frame of a type other than 0 to 3 | receive queue | `unreadable` notice, `openBody` not called | 10.7 |
 | KEY_OFFER with a bad name | controller | One `key-offer-bad` slip, no offer change | 5.6 |
 | KEY_OFFER is the own echo or a known Message_Key | classifier | Nothing | 5.7, 5.10 |
 | A different offer while one is pending | offers.ts | First offer kept, ignored-offer note shown | 7.2 |

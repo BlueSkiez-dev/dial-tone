@@ -1,10 +1,17 @@
 import type { ComponentChildren } from "preact";
+import { compassPoint } from "../../protocol/index";
 import { copy } from "../copy";
+import {
+  formatCoords,
+  formatDistance,
+  type NearView,
+  showsAccuracyLine,
+} from "../model/near";
 import type { SlipRelayView } from "../model/relay-view";
 import type { GallerySlip, Slip as SlipModel } from "../model/tape";
 import { GhostText } from "./GhostText";
 import "./Slip.css";
-import { SosSlip } from "./SosSlip";
+import { SosSentSlip, SosSlip } from "./SosSlip";
 import { formatSlipTime, MetaItem, PassOn, SlipButton } from "./slip-parts";
 
 /** Optional gallery-only detail for the component-only slip types. */
@@ -56,6 +63,11 @@ export function noticeCopy(
   const table: Record<string, NoticeEntry> = {
     ...copy.slip.notices,
     ...copy.group.notices,
+    "location-denied": copy.quick.notices.locationDenied,
+    "location-unavailable": copy.quick.notices.locationUnavailable,
+    "location-timeout": copy.quick.notices.locationTimeout,
+    "location-unsupported": copy.quick.notices.locationUnsupported,
+    "location-invalid": copy.quick.notices.locationInvalid,
   };
   const n = table[key] ?? copy.slip.notices.unsupported;
   const text =
@@ -114,6 +126,40 @@ function RelayPart(props: { view?: SlipRelayView; onPassOn?: () => void }) {
   return <p class="slip-note">{copy.relay.passedOn}</p>;
 }
 
+/** Lock_Mark when the quick message was sealed under a group, else the Open_Mark while a group exists. */
+function QuickMark(props: { group?: string; groupHeld?: boolean }) {
+  if (props.group !== undefined) {
+    return <MetaItem tone="hop">{copy.slip.lockedLabel(props.group)}</MetaItem>;
+  }
+  return props.groupHeld === true ? (
+    <MetaItem>{copy.slip.openMark}</MetaItem>
+  ) : null;
+}
+
+/** The distance line, or the compare hint, or "At your position". Plain text (12.9). */
+function NearLine(props: { near?: NearView }) {
+  const near = props.near;
+  if (near === undefined) {
+    return <p class="slip-note">{copy.quick.compareHint}</p>;
+  }
+  if (near.kind === "here") {
+    return <p class="slip-note">{copy.quick.atYourPosition}</p>;
+  }
+  const d = formatDistance(near.meters);
+  if (d.kind === "here") {
+    return <p class="slip-note">{copy.quick.atYourPosition}</p>;
+  }
+  return (
+    <p class="slip-note">{`${d.text} ${compassPoint(near.bearing)} of you`}</p>
+  );
+}
+
+function AccuracyLine(props: { accuracyM: number; near?: NearView }) {
+  return showsAccuracyLine(props.accuracyM, props.near ?? null) ? (
+    <p class="slip-note">{copy.quick.inaccurate}</p>
+  ) : null;
+}
+
 function body(props: SlipProps): ComponentChildren {
   const { slip, extra } = props;
   const pass =
@@ -122,6 +168,39 @@ function body(props: SlipProps): ComponentChildren {
     );
   switch (slip.kind) {
     case "sent":
+      if (slip.quick === "sos") return <SosSentSlip slip={slip} />;
+      if (slip.quick !== undefined) {
+        const place = slip.place;
+        return (
+          <>
+            <Meta>
+              <MetaItem>{copy.slip.sent}</MetaItem>
+              <MetaItem>{slip.mode}</MetaItem>
+              <MetaItem>{formatSlipTime(slip.at)}</MetaItem>
+              <QuickMark group={slip.group} />
+            </Meta>
+            <Stamp
+              label={
+                slip.quick === "safe"
+                  ? copy.slip.safeKicker
+                  : copy.slip.locationKicker
+              }
+            />
+            {place === undefined ? null : (
+              <p class="slip-coords">{formatCoords(place.lat, place.lon)}</p>
+            )}
+            {slip.text === "" ? null : <Text>{slip.text}</Text>}
+            {slip.quick === "location" ? (
+              <>
+                {place === undefined ? null : (
+                  <AccuracyLine accuracyM={place.accuracyM} />
+                )}
+                <p class="slip-note">{copy.quick.locationHonesty}</p>
+              </>
+            ) : null}
+          </>
+        );
+      }
       return (
         <>
           <Meta>
@@ -251,23 +330,31 @@ function body(props: SlipProps): ComponentChildren {
       );
     case "sos":
       return (
-        <SosSlip slip={slip} passOn={props.passOn} onPassOn={props.onPassOn} />
+        <SosSlip
+          slip={slip}
+          passOn={props.passOn}
+          onPassOn={props.onPassOn}
+          groupHeld={props.groupHeld}
+          footer={<RelayPart view={props.relay} onPassOn={props.onPassOn} />}
+        />
       );
     case "location":
       return (
         <>
           <Meta>
             <MetaItem>{copy.slip.heard}</MetaItem>
-            <MetaItem tone="hop">{copy.slip.hop(slip.hop ?? 1)}</MetaItem>
-            <MetaItem>{slip.mode ?? "call"}</MetaItem>
+            <MetaItem tone="hop">{copy.slip.hop(slip.hop)}</MetaItem>
             <MetaItem>{formatSlipTime(slip.at)}</MetaItem>
+            <QuickMark group={slip.group} groupHeld={props.groupHeld} />
           </Meta>
-          <Stamp label={copy.slip.locationStamp} />
-          {extra?.coords === undefined ? null : (
-            <p class="slip-coords">{extra.coords}</p>
-          )}
-          <Text>{slip.text ?? ""}</Text>
-          {extra?.bearing === undefined ? null : (
+          <Stamp label={copy.slip.locationKicker} />
+          <p class="slip-coords">
+            {extra?.coords ?? formatCoords(slip.place.lat, slip.place.lon)}
+          </p>
+          {slip.text === "" ? null : <Text>{slip.text}</Text>}
+          {extra?.bearing === undefined ? (
+            <NearLine near={slip.near} />
+          ) : (
             <div class="slip-bearing">
               <span class="slip-bearing-arrow" aria-hidden="true">
                 ↗
@@ -275,7 +362,9 @@ function body(props: SlipProps): ComponentChildren {
               <span>{extra.bearing}</span>
             </div>
           )}
+          <AccuracyLine accuracyM={slip.place.accuracyM} near={slip.near} />
           {pass}
+          <RelayPart view={props.relay} onPassOn={props.onPassOn} />
         </>
       );
     case "safe":
@@ -283,12 +372,14 @@ function body(props: SlipProps): ComponentChildren {
         <>
           <Meta>
             <MetaItem>{copy.slip.heard}</MetaItem>
-            <MetaItem>{slip.mode ?? "room"}</MetaItem>
+            <HopText hop={slip.hop} />
             <MetaItem>{formatSlipTime(slip.at)}</MetaItem>
+            <QuickMark group={slip.group} groupHeld={props.groupHeld} />
           </Meta>
-          <Stamp label={copy.slip.safeStamp} />
-          <Text>{slip.text ?? ""}</Text>
+          <Stamp label={copy.slip.safeKicker} />
+          {slip.text === "" ? null : <Text>{slip.text}</Text>}
           {pass}
+          <RelayPart view={props.relay} onPassOn={props.onPassOn} />
         </>
       );
   }

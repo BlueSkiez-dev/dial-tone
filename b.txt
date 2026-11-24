@@ -1,0 +1,134 @@
+src\ui\components\Led.css:86:1 lint/style/noDescendingSpecificity ΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöü
+
+  ! Descending specificity selector found. This selector specificity is (0, 3, 0)
+  
+    85 Γöé /* Power-on sweep: each lens brightens in turn. Dropped under reduced motion. */
+  > 86 Γöé .led[data-sweep="true"] .led-lens {
+       Γöé ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    87 Γöé   animation: led-sweep 300ms ease-out both;
+    88 Γöé   animation-delay: calc(var(--i, 0) * 50ms);
+  
+  i This selector specificity is (0, 4, 0)
+  
+    53 Γöé /* On lens, green. */
+  > 54 Γöé .led[data-on="true"][data-color="green"] .led-lens {
+       Γöé ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    55 Γöé   overflow: visible;
+    56 Γöé   border-radius: var(--radius-6);
+  
+  i Descending specificity selector may not be applied. Consider rearranging the order of the selectors. See MDN web docs for more details.
+  
+
+src\ui\styles\base.css:38:33 lint/complexity/noImportantStyles  FIXABLE  ΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöü
+
+  ! Avoid the use of the !important style.
+  
+    36 Γöé   *::before,
+    37 Γöé   *::after {
+  > 38 Γöé     animation-duration: 0.001ms !important;
+       Γöé                                 ^^^^^^^^^^
+    39 Γöé     animation-delay: 0s !important;
+    40 Γöé     animation-iteration-count: 1 !important;
+  
+  i This style reverses the cascade logic, and precedence is reversed. This could lead to having styles with higher specificity being overridden by styles with lower specificity.
+  
+  i Unsafe fix: Remove the style.
+  
+    38 Γöé ┬╖┬╖┬╖┬╖animation-duration:┬╖0.001ms┬╖!important;
+       Γöé                                ----------- 
+
+src\ui\styles\base.css:39:25 lint/complexity/noImportantStyles  FIXABLE  ΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöü
+
+  ! Avoid the use of the !important style.
+  
+    37 Γöé   *::after {
+    38 Γöé     animation-duration: 0.001ms !important;
+  > 39 Γöé     animation-delay: 0s !important;
+       Γöé                         ^^^^^^^^^^
+    40 Γöé     animation-iteration-count: 1 !important;
+    41 Γöé     transition-duration: 0.001ms !important;
+  
+  i This style reverses the cascade logic, and precedence is reversed. This could lead to having styles with higher specificity being overridden by styles with lower specificity.
+  
+  i Unsafe fix: Remove the style.
+  
+    39 Γöé ┬╖┬╖┬╖┬╖animation-delay:┬╖0s┬╖!important;
+       Γöé                        ----------- 
+
+src\ui\styles\base.css:40:34 lint/complexity/noImportantStyles  FIXABLE  ΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöü
+
+  ! Avoid the use of the !important style.
+  
+    38 Γöé     animation-duration: 0.001ms !important;
+    39 Γöé     animation-delay: 0s !important;
+  > 40 Γöé     animation-iteration-count: 1 !important;
+       Γöé                                  ^^^^^^^^^^
+    41 Γöé     transition-duration: 0.001ms !important;
+    42 Γöé     transition-delay: 0s !important;
+  
+  i This style reverses the cascade logic, and precedence is reversed. This could lead to having styles with higher specificity being overridden by styles with lower specificity.
+  
+  i Unsafe fix: Remove the style.
+  
+    40 Γöé ┬╖┬╖┬╖┬╖animation-iteration-count:┬╖1┬╖!important;
+       Γöé                                 ----------- 
+
+src\ui\styles\base.css:41:34 lint/complexity/noImportantStyles  FIXABLE  ΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöü
+
+  ! Avoid the use of the !important style.
+  
+    39 Γöé     animation-delay: 0s !important;
+    40 Γöé     animation-iteration-count: 1 !important;
+  > 41 Γöé     transition-duration: 0.001ms !important;
+       Γöé                                  ^^^^^^^^^^
+    42 Γöé     transition-delay: 0s !important;
+    43 Γöé     scroll-behavior: auto !important;
+  
+  i This style reverses the cascade logic, and precedence is reversed. This could lead to having styles with higher specificity being overridden by styles with lower specificity.
+  
+  i Unsafe fix: Remove the style.
+  
+    41 Γöé ┬╖┬╖┬╖┬╖transition-duration:┬╖0.001ms┬╖!important;
+       Γöé                                 ----------- 
+
+src\ui\styles\base.css:42:26 lint/complexity/noImportantStyles  FIXABLE  ΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöü
+
+  ! Avoid the use of the !important style.
+  
+    40 Γöé     animation-iteration-count: 1 !important;
+    41 Γöé     transition-duration: 0.001ms !important;
+  > 42 Γöé     transition-delay: 0s !important;
+       Γöé                          ^^^^^^^^^^
+    43 Γöé     scroll-behavior: auto !important;
+    44 Γöé   }
+  
+  i This style reverses the cascade logic, and precedence is reversed. This could lead to having styles with higher specificity being overridden by styles with lower specificity.
+  
+  i Unsafe fix: Remove the style.
+  
+    42 Γöé ┬╖┬╖┬╖┬╖transition-delay:┬╖0s┬╖!important;
+       Γöé                         ----------- 
+
+src\ui\styles\base.css:43:27 lint/complexity/noImportantStyles  FIXABLE  ΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöüΓöü
+
+  ! Avoid the use of the !important style.
+  
+    41 Γöé     transition-duration: 0.001ms !important;
+    42 Γöé     transition-delay: 0s !important;
+  > 43 Γöé     scroll-behavior: auto !important;
+       Γöé                           ^^^^^^^^^^
+    44 Γöé   }
+    45 Γöé }
+  
+  i This style reverses the cascade logic, and precedence is reversed. This could lead to having styles with higher specificity being overridden by styles with lower specificity.
+  
+  i Unsafe fix: Remove the style.
+  
+    43 Γöé ┬╖┬╖┬╖┬╖scroll-behavior:┬╖auto┬╖!important;
+       Γöé                          ----------- 
+
+Skipped 6 suggested fixes.
+If you wish to apply the suggested (unsafe) fixes, use the command biome check --write --unsafe
+
+Checked 310 files in 1348ms. Fixed 3 files.
+Found 7 warnings.

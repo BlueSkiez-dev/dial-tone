@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Frame } from "../../protocol/index";
-import { frameKey, makeFrames, messageKey } from "../../protocol/index";
+import {
+  encodeLocation,
+  frameKey,
+  makeFrames,
+  messageKey,
+} from "../../protocol/index";
 import {
   type Action,
   CLOSED_MAX,
@@ -101,7 +106,7 @@ describe("classifyFrame", () => {
 
   it("encrypted non-TEXT single frame keeps the Unreadable_Notice and holds the wire", () => {
     const f = frameOf(idOf(4), new Uint8Array(20), {
-      type: 3,
+      type: 5,
       encrypted: true,
     });
     const r = classify(EMPTY_RECEIVE, f);
@@ -338,5 +343,159 @@ describe("receiveFrame (no key)", () => {
     });
     expect(o.slip).toBeNull();
     expect(o.holdsWire).toBe(false);
+  });
+});
+
+describe("quick frames (types 1 to 3)", () => {
+  const loc = encodeLocation({ lat: 6.4612, lon: 3.4031, accuracyM: 9 });
+  if (!loc.ok) throw new Error("encodeLocation");
+  const locBody = loc.value;
+
+  function quick(
+    n: number,
+    type: 1 | 2 | 3,
+    body: Uint8Array,
+    encrypted = false,
+  ): Frame {
+    return frameOf(idOf(n), body, { type, encrypted });
+  }
+
+  it("plain SOS: sos slip, holdsWire true", () => {
+    const r = classify(EMPTY_RECEIVE, quick(10, 3, enc.encode("help")));
+    expect(r.action.kind).toBe("slip");
+    if (r.action.kind !== "slip") return;
+    expect(r.action.slip).toMatchObject({ kind: "sos", text: "help", hop: 1 });
+    expect(r.action.holdsWire).toBe(true);
+  });
+
+  it("plain SAFE and LOCATION print their kinds", () => {
+    const s = classify(EMPTY_RECEIVE, quick(11, 2, new Uint8Array(0)));
+    expect(s.action).toMatchObject({ kind: "slip", slip: { kind: "safe" } });
+    const l = classify(EMPTY_RECEIVE, quick(12, 1, locBody));
+    expect(l.action).toMatchObject({
+      kind: "slip",
+      slip: { kind: "location" },
+      holdsWire: true,
+    });
+  });
+
+  it("a plain LOCATION with a short body prints the unreadable notice and keeps holdsWire", () => {
+    const r = classify(EMPTY_RECEIVE, quick(13, 1, new Uint8Array(3)));
+    expect(r.action).toMatchObject({
+      kind: "slip",
+      slip: { kind: "system", noticeKey: "unreadable" },
+      holdsWire: true,
+    });
+  });
+
+  it("holdsWire is false when ttl is 0", () => {
+    const made = makeFrames(
+      { type: 3, encrypted: false, hop: 1, ttl: 0, messageId: idOf(14) },
+      [new Uint8Array(0)],
+    );
+    if (!made.ok) throw new Error("makeFrames");
+    const r = classify(EMPTY_RECEIVE, made.value[0] as Frame);
+    expect(r.action).toMatchObject({ kind: "slip", holdsWire: false });
+  });
+
+  it("dedupe and own echo print nothing", () => {
+    const f = quick(15, 3, enc.encode("x"));
+    const first = classify(EMPTY_RECEIVE, f);
+    expect(first.action.kind).toBe("slip");
+    expect(classify(first.next, f).action).toEqual({ kind: "none" });
+    expect(classify(EMPTY_RECEIVE, f, true).action).toEqual({ kind: "none" });
+  });
+
+  it("sealed quick frames wait for openBody (type stays hidden)", () => {
+    for (const t of [1, 2, 3] as const) {
+      const f = quick(20 + t, t, new Uint8Array([...locBody, ...TAG]), true);
+      const r = classify(EMPTY_RECEIVE, f);
+      expect(r.action).toEqual({ kind: "sealed", frame: f });
+    }
+  });
+
+  it("sealed, not opened: locked-no-key with no text or place, holdsWire true", () => {
+    for (const t of [1, 2, 3] as const) {
+      const f = quick(30 + t, t, new Uint8Array([...locBody, ...TAG]), true);
+      const c = classify(EMPTY_RECEIVE, f);
+      const r = commitSealed(c.next, {
+        frame: f,
+        opened: null,
+        group: null,
+        atMs: 5,
+      });
+      expect(r.slip).toMatchObject({ kind: "locked-no-key", hop: 1 });
+      expect(r.slip && "text" in r.slip).toBe(false);
+      expect(r.slip && "place" in r.slip).toBe(false);
+      expect(r.holdsWire).toBe(true);
+    }
+  });
+
+  it("sealed, opened: quick kind with the Lock_Mark group", () => {
+    const sos = quick(
+      40,
+      3,
+      new Uint8Array([...enc.encode("hi"), ...TAG]),
+      true,
+    );
+    const a = commitSealed(EMPTY_RECEIVE, {
+      frame: sos,
+      opened: enc.encode("hi"),
+      group: "Shelter 4",
+      atMs: 5,
+    });
+    expect(a.slip).toMatchObject({
+      kind: "sos",
+      text: "hi",
+      group: "Shelter 4",
+    });
+    expect(a.holdsWire).toBe(true);
+
+    const l = quick(41, 1, new Uint8Array([...locBody, ...TAG]), true);
+    const b = commitSealed(EMPTY_RECEIVE, {
+      frame: l,
+      opened: locBody,
+      group: "Shelter 4",
+      atMs: 5,
+    });
+    expect(b.slip).toMatchObject({ kind: "location", group: "Shelter 4" });
+
+    const s = quick(42, 2, new Uint8Array(TAG), true);
+    const c = commitSealed(EMPTY_RECEIVE, {
+      frame: s,
+      opened: new Uint8Array(0),
+      group: "Shelter 4",
+      atMs: 5,
+    });
+    expect(c.slip).toMatchObject({ kind: "safe", bytes: 0 });
+  });
+
+  it("sealed, opened LOCATION with a short plaintext: unreadable notice", () => {
+    const l = quick(43, 1, new Uint8Array([...TAG, 1, 2]), true);
+    const r = commitSealed(EMPTY_RECEIVE, {
+      frame: l,
+      opened: new Uint8Array(2),
+      group: "G",
+      atMs: 5,
+    });
+    expect(r.slip).toMatchObject({ kind: "system", noticeKey: "unreadable" });
+  });
+
+  it("receiveFrame (no key) turns a sealed SOS into locked-no-key", () => {
+    const f = quick(44, 3, new Uint8Array([...enc.encode("a"), ...TAG]), true);
+    const r = receiveFrame(EMPTY_RECEIVE, {
+      frame: f,
+      ownEcho: false,
+      atMs: 1,
+    });
+    expect(r.slip).toMatchObject({ kind: "locked-no-key" });
+  });
+
+  it("invalid UTF-8 in a Note still prints a slip", () => {
+    const r = classify(
+      EMPTY_RECEIVE,
+      quick(45, 2, new Uint8Array([0xff, 0xfe])),
+    );
+    expect(r.action).toMatchObject({ kind: "slip", slip: { kind: "safe" } });
   });
 });

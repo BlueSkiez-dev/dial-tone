@@ -547,6 +547,16 @@ Real audio of a relayed frame across two phones is not simulated beyond the slow
 
 Properties 13, 14 and 18 keep their numbers. The `crypto` tasks extend their tests: Property 13 no longer expects `unreadable` for encrypted TEXT or KEY_OFFER, and Properties 14 and 18 include the `locked`, `locked-no-key` and `key-offer` kinds.
 
+## Amendments from quick-actions
+
+`quick-actions` Requirement 18.4 changes the relay requirements in place, with no renumbering. The code changes are specified in the `quick-actions` design ("TTL and relay", `slipKindFor`, `relayView`). `src/protocol/relay.ts` and the `frame-protocol` Requirement 1 and size table do not change. This design keeps its sections, decisions and property numbers, and reads them with these changes:
+
+1. **Heard_Slip also covers Quick_Slips and sealed quick frames.** A Quick_Slip (kind `sos`, `safe` or `location`) is a Heard_Slip, plain or sealed and opened. A sealed frame of type LOCATION, SAFE or SOS prints that Quick_Slip with the Lock_Mark when `openBody` opens it, and a `locked-no-key` slip when no Active_Group exists or `openBody` returns an error. The `locked-no-key` slip shows no type. A LOCATION body under 7 bytes, and an encrypted frame of any other type, keep the `unreadable` notice (4.3).
+2. **`receive.ts` rows.** In the single-frame list above, "unencrypted TEXT" also covers an unencrypted or opened SOS, SAFE and LOCATION, and the encrypted-TEXT amendment also covers an encrypted SOS, SAFE and LOCATION. Each slip carries `relay: { hop, ttl, multi: false, keyOffer: false }`, and `holdsWire` is `canRelay(frame.header)`.
+3. **`relayView` rows are unchanged.** The decision table applies to the kinds `sos`, `safe` and `location` as it does to `heard` (4.2, 4.4 to 4.6). A quick Sent slip is not relayable.
+4. **TTL and dedupe.** A SAFE or LOCATION message is sent with `SEND_TTL` (3) and an SOS with `SOS_TTL` (7). The relay does not read either. Message IDs, Message_Keys, `markSeen` on a successful send (3.12) and duplicate suppression work as for TEXT, and a relay never re-encrypts a sealed frame (2.8, 2.9).
+5. **Properties.** Properties 1 to 3 and 13 to 18 keep their numbers. Their generators already cover types 0 to 5, and `quick-actions` Property 15 checks that a pass-on of a quick wire changes only the routing byte and the CRC.
+
 ## Settled decisions
 
 These were open in the first draft and are now fixed by the revised requirements.
@@ -562,7 +572,7 @@ These were open in the first draft and are now fixed by the revised requirements
 
 ## Open items
 
-1. **Frames with no slip of their own.** SOS, LOCATION and SAFE currently get only the generic Unreadable_Notice. Whether those types get their own slips with a Pass_On_Action belongs to the specs for those types. The minimal rule stands until then.
+1. **Frames with no slip of their own (settled by `quick-actions` Requirement 18.4).** SOS, LOCATION and SAFE get their own Quick_Slips, which are Heard_Slips. See "Amendments from quick-actions".
 2. **AAD and re-encryption (settled by `crypto` Requirement 21.5).** The `crypto` spec restates the relay rules in its Requirements 9.8, 17.3 and 17.5: `ttl` and `hop` stay outside the AAD and the ciphertext, the frame index is bound through `ivFor`, and relays re-broadcast the original ciphertext and never re-encrypt. The AAD also covers `total`: it is the 10 bytes of `aadFor` (message ID, type and `total`), as the requirements "Forward note for the crypto spec" states (`crypto` Requirement 21.4). Property 3 checks the current `aadFor` and `ivFor` and will fail if that changes.
 3. **Copy review.** The strings under `copy.relay`, the notice titles and the KEY_OFFER reason are first drafts.
 4. **Multi-frame relaying.** It needs a rule for passing a whole set and the partial-set case. A later spec owns it.

@@ -163,19 +163,18 @@ test("gallery sos-received renders the SOS slip with its band", async ({
   );
 });
 
-test("the live app (no state) renders no SOS parts", async ({ page }) => {
+test("the live app (no state) renders one SOS button and no SOS slip or band", async ({ page }) => {
   await page.goto("/");
   await page.locator(".device").waitFor();
-  await expect(page.locator(".sos-button")).toHaveCount(0);
+  await expect(page.locator(".sos-button")).toHaveCount(1);
   await expect(page.locator(".sos-slip-band")).toHaveCount(0);
   await expect(page.locator('.slip[data-kind="sos"]')).toHaveCount(0);
-  await expect(page.locator(".sos-wrap")).toHaveCount(0);
 });
 
 test("an unknown ?state= falls back to the live app", async ({ page }) => {
   await page.goto("/?state=nope");
   await page.locator(".device").waitFor();
-  await expect(page.locator(".sos-button")).toHaveCount(0);
+  await expect(page.locator(".sos-button")).toHaveCount(1);
 });
 
 // Group key bar words line (Figma 270:375, 318:21): wraps in a 167 px column, never cut off, and the

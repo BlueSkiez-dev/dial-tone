@@ -33,6 +33,19 @@ const relayArb = fc.record({
 });
 
 const hopArb = fc.integer({ min: 0, max: 15 });
+const placeArb = fc.record({
+  lat: fc.double({ min: -90, max: 90, noNaN: true }).map((n) => n + 0),
+  lon: fc.double({ min: -180, max: 180, noNaN: true }).map((n) => n + 0),
+  accuracyM: fc.integer({ min: 0, max: 255 }),
+});
+const nearArb = fc.oneof(
+  fc.constant({ kind: "here" as const }),
+  fc.record({
+    kind: fc.constant("away" as const),
+    meters: fc.integer({ min: 0, max: 100000 }),
+    bearing: fc.integer({ min: 0, max: 359 }),
+  }),
+);
 const passedOnArb = fc.option(fc.constant(true as const), { nil: undefined });
 
 const slipArb: fc.Arbitrary<Slip> = fc.oneof(
@@ -131,6 +144,57 @@ const slipArb: fc.Arbitrary<Slip> = fc.oneof(
   fc
     .record({ id: idArb, at: atArb })
     .map((r): Slip => ({ kind: "update-ready", ...r })),
+  // A sent quick slip. Its `place` is memory only and must never be stored.
+  fc
+    .record({
+      id: idArb,
+      at: atArb,
+      text: textArb,
+      mode: modeArb,
+      airtimeMs: fc.integer({ min: 0, max: 20000 }),
+      group: fc.option(groupHintArb, { nil: undefined }),
+      quick: fc.constantFrom("sos", "safe", "location" as const),
+      place: fc.option(placeArb, { nil: undefined }),
+    })
+    .map(
+      (r): Slip => ({
+        kind: "sent",
+        ...r,
+        mode: r.mode as "room" | "call" | "quiet",
+        bytes: utf8ByteLength(r.text),
+      }),
+    ),
+  fc
+    .record({
+      kind: fc.constantFrom("sos", "safe" as const),
+      id: idArb,
+      at: atArb,
+      text: textArb,
+      hop: hopArb,
+      group: fc.option(groupHintArb, { nil: undefined }),
+      passedOn: passedOnArb,
+      relay: fc.option(relayArb, { nil: undefined }),
+    })
+    .map((r): Slip => ({ ...r, bytes: utf8ByteLength(r.text) })),
+  fc
+    .record({
+      id: idArb,
+      at: atArb,
+      text: textArb,
+      hop: hopArb,
+      group: fc.option(groupHintArb, { nil: undefined }),
+      place: placeArb,
+      near: fc.option(nearArb, { nil: undefined }),
+      passedOn: passedOnArb,
+      relay: fc.option(relayArb, { nil: undefined }),
+    })
+    .map(
+      (r): Slip => ({
+        kind: "location",
+        ...r,
+        bytes: utf8ByteLength(r.text),
+      }),
+    ),
 );
 
 const stateArb: fc.Arbitrary<SavedState> = fc.record({
@@ -253,6 +317,11 @@ const STORED_NOTICE_KEYS: readonly string[] = [
   "key-may-be-cleared",
   "key-gone",
   "key-store-corrected",
+  "location-denied",
+  "location-unavailable",
+  "location-timeout",
+  "location-unsupported",
+  "location-invalid",
 ];
 const DETAIL_NOTICE_KEYS: readonly string[] = ["joined", "left", "key-gone"];
 
@@ -262,16 +331,42 @@ const REQUIRED: Record<Slip["kind"], readonly string[]> = {
   heard: ["kind", "id", "at", "text", "hop"],
   locked: ["kind", "id", "at", "text", "hop", "group"],
   "locked-no-key": ["kind", "id", "at", "hop"],
+  sos: ["kind", "id", "at", "text", "hop"],
+  safe: ["kind", "id", "at", "text", "hop"],
+  location: ["kind", "id", "at", "text", "hop", "place"],
   system: ["kind", "id", "at", "noticeKey"],
   "update-ready": ["kind", "id", "at"],
 };
 
 /** The only fields a loaded slip of each kind may have. */
 const ALLOWED: Record<Slip["kind"], readonly string[]> = {
-  sent: ["kind", "id", "at", "text", "bytes", "mode", "airtimeMs", "group"],
+  sent: [
+    "kind",
+    "id",
+    "at",
+    "text",
+    "bytes",
+    "mode",
+    "airtimeMs",
+    "group",
+    "quick",
+  ],
   heard: ["kind", "id", "at", "text", "bytes", "hop", "passedOn"],
   locked: ["kind", "id", "at", "text", "bytes", "hop", "group", "passedOn"],
   "locked-no-key": ["kind", "id", "at", "hop", "passedOn"],
+  sos: ["kind", "id", "at", "text", "bytes", "hop", "group", "passedOn"],
+  safe: ["kind", "id", "at", "text", "bytes", "hop", "group", "passedOn"],
+  location: [
+    "kind",
+    "id",
+    "at",
+    "text",
+    "bytes",
+    "hop",
+    "group",
+    "passedOn",
+    "place",
+  ],
   system: ["kind", "id", "at", "noticeKey", "detail", "passedOn"],
   "update-ready": ["kind", "id", "at"],
 };
@@ -451,7 +546,12 @@ function mutate(
           expected: dropsOnArray || takesDetail ? null : base,
         };
       }
-      const reads = kind === "sent" || kind === "locked";
+      const reads =
+        kind === "sent" ||
+        kind === "locked" ||
+        kind === "sos" ||
+        kind === "safe" ||
+        kind === "location";
       return {
         raw: { ...base, group: m.value },
         expected: dropsOnArray || reads ? null : base,
@@ -484,7 +584,12 @@ function mutate(
       };
     case "hop": {
       const reads =
-        kind === "heard" || kind === "locked" || kind === "locked-no-key";
+        kind === "heard" ||
+        kind === "locked" ||
+        kind === "locked-no-key" ||
+        kind === "sos" ||
+        kind === "safe" ||
+        kind === "location";
       return { raw: { ...base, hop: m.value }, expected: reads ? null : base };
     }
     case "wrong-type": {

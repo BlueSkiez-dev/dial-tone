@@ -47,3 +47,88 @@
 .message-well-field:disabled {
   opacity: 0.55;
 }
+
+/* Stamp (Figma 321:30, variants 321:8, 321:14, 321:22). Display only, never sent. */
+.message-well-stamp {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  padding: 8px 14px 0;
+}
+
+.stamp {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  block-size: 28px;
+  padding: 0 0 0 8px;
+  border-radius: var(--radius-4);
+  background: var(--cap);
+  box-shadow: var(--shadow-stamp);
+}
+
+.stamp__icon {
+  flex: none;
+  inline-size: 16px;
+  block-size: 16px;
+  background-color: var(--ink);
+  -webkit-mask: var(--stamp-icon) center / contain no-repeat;
+  mask: var(--stamp-icon) center / contain no-repeat;
+}
+.stamp[data-kind="safe"] .stamp__icon {
+  background-color: var(--meter-ok);
+}
+
+.stamp__label {
+  font: 600 12px / 1 var(--font-silk);
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.stamp__age {
+  font: 400 10px / 1 var(--font-mono);
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+
+/* The word OLD carries the state. Amber is the chip fill only, never a text colour. */
+.stamp__old {
+  padding: 2px 4px;
+  border-radius: var(--radius-3);
+  font: 700 11px / 1 var(--font-silk);
+  text-transform: uppercase;
+  color: var(--ink);
+  background: var(--meter-warn);
+}
+
+.stamp__clear {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  inline-size: 28px;
+  block-size: 28px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-4);
+  background: transparent;
+  color: var(--ink-2);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+/* 44 x 44 hit area without growing the 28 px Stamp. */
+.stamp__clear::after {
+  content: "";
+  position: absolute;
+  inset: -8px;
+}
+.stamp__clear:active,
+.stamp__clear:focus-visible {
+  color: var(--ink);
+}
+.stamp__clear:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 1px;
+}

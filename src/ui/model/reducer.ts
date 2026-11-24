@@ -1,6 +1,8 @@
 import type { MicState, ProfileId } from "../../audio/index";
 import { type GroupView, INITIAL_GROUP_VIEW } from "./group-model";
 import { type SavedState, validGroupHint } from "./persist";
+import { type GuardState, IDLE_GUARD } from "./sos-hold";
+import type { Staging } from "./staging";
 import { pushSlip, type Slip } from "./tape";
 
 /** Self-test length (Figma State 02 note). */
@@ -15,6 +17,23 @@ export const QUIET_REARM_MS = 2500;
 export const ERROR_HOLD_MS = 3000;
 /** Design parameter: Transmit key flash after a BUSY send. */
 export const BUSY_FLASH_MS = 600;
+/** Design parameter: how long a flash hint or announcement lasts. */
+export const FLASH_MS = 3000;
+
+/** Transient hints and announcements. The two sos-confirm keys are announce-only. */
+export type FlashKey =
+  | "search-cancelled"
+  | "sos-heard"
+  | "staged-safe"
+  | "staged-location"
+  | "already-staged"
+  | "already-reading"
+  | "cleared"
+  | "still-finding"
+  | "position-old"
+  | "sos-confirm-open"
+  | "sos-confirm-open-locked"
+  | "sos-confirm-closed";
 
 export type SheetId =
   | "onboarding-1"
@@ -84,6 +103,14 @@ export interface UiState {
   readonly foreground: boolean;
   /** What the group service published. Holds no key bytes and no CryptoKey. */
   readonly group: GroupView;
+  /** I'm safe or Location waiting in the well for Transmit. */
+  readonly staging: Staging | null;
+  /** SOS Hold_Guard state. */
+  readonly sos: GuardState;
+  /** Transient hint or announcement. */
+  readonly flash: { readonly key: FlashKey; readonly until: number } | null;
+  /** True while the CONNECT hold belongs to a heard SOS. */
+  readonly connectSos: boolean;
 }
 
 export type StartFailCode =
@@ -135,6 +162,11 @@ export type UiEvent =
   | { type: "group-hint"; name: string | null }
   /** The group service published a new view. */
   | { type: "group-view"; view: GroupView }
+  /** The controller applied a staging reducer result. */
+  | { type: "stage"; staging: Staging | null }
+  /** The controller applied a Hold_Guard step. */
+  | { type: "sos-guard"; state: GuardState }
+  | { type: "flash"; key: FlashKey; now: number }
   | { type: "hydrate"; saved: SavedState };
 
 const FAULT_BY_CODE: Record<StartFailCode, Fault> = {
@@ -175,6 +207,10 @@ export function initialState(saved: SavedState | null): UiState {
     update: { ready: false },
     foreground: true,
     group: INITIAL_GROUP_VIEW,
+    staging: null,
+    sos: IDLE_GUARD,
+    flash: null,
+    connectSos: false,
   };
 }
 
@@ -193,6 +229,10 @@ function powerReset(s: UiState): UiState {
     tx: { phase: "idle", startedAt: 0, airtimeMs: null },
     carrier: { active: false, shownUntil: 0, lastOffAt: null },
     connectUntil: 0,
+    staging: null,
+    sos: IDLE_GUARD,
+    flash: null,
+    connectSos: false,
   };
 }
 
@@ -299,7 +339,14 @@ function onboardingDone(s: UiState): UiState {
 
 /** Slip kinds that start the RD and CONNECT hold when they print: received messages, open or sealed. */
 function holdsConnect(kind: Slip["kind"]): boolean {
-  return kind === "heard" || kind === "locked" || kind === "locked-no-key";
+  return (
+    kind === "heard" ||
+    kind === "locked" ||
+    kind === "locked-no-key" ||
+    kind === "safe" ||
+    kind === "location" ||
+    kind === "sos"
+  );
 }
 
 /** Total and pure: every state and event pair returns a state. */
@@ -314,7 +361,7 @@ export function reduce(s: UiState, e: UiEvent): UiState {
       return withMic(s, e.mic, e.now);
     case "start-failed":
       if (s.power === "off") return s;
-      return { ...s, fault: FAULT_BY_CODE[e.code] };
+      return { ...s, fault: FAULT_BY_CODE[e.code], sos: IDLE_GUARD };
     case "send-busy":
       if (s.power !== "on") return s;
       return { ...s, busyUntil: e.now + BUSY_FLASH_MS };
@@ -384,13 +431,18 @@ export function reduce(s: UiState, e: UiEvent): UiState {
     case "slip": {
       const tape = pushSlip(s.tape, e.slip);
       if (holdsConnect(e.slip.kind) && s.power === "on") {
-        return { ...s, tape, connectUntil: e.now + CONNECT_HOLD_MS };
+        return {
+          ...s,
+          tape,
+          connectUntil: e.now + CONNECT_HOLD_MS,
+          connectSos: e.slip.kind === "sos",
+        };
       }
       return { ...s, tape };
     }
     case "frame-heard":
       if (s.power !== "on") return s;
-      return { ...s, connectUntil: e.now + CONNECT_HOLD_MS };
+      return { ...s, connectUntil: e.now + CONNECT_HOLD_MS, connectSos: false };
     case "passed-on": {
       if (!s.tape.some((x) => x.id === e.id)) return s;
       return {
@@ -452,6 +504,12 @@ export function reduce(s: UiState, e: UiEvent): UiState {
     }
     case "group-view":
       return e.view === s.group ? s : { ...s, group: e.view };
+    case "stage":
+      return e.staging === s.staging ? s : { ...s, staging: e.staging };
+    case "sos-guard":
+      return e.state === s.sos ? s : { ...s, sos: e.state };
+    case "flash":
+      return { ...s, flash: { key: e.key, until: e.now + FLASH_MS } };
     case "hydrate":
       return {
         ...s,

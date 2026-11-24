@@ -8,10 +8,10 @@ fileMatchPattern: ["src/ui/**", "src/**/*.tsx", "src/**/*.css"]
 Source: Figma file `VDyiOLNBAavxsBHP15j1Sj` ("Dial Tone" variables, Components page `191:3`, States page `191:2`). Frame width 390 px. Direction and story: `product.md`. Re-read Figma when a value here looks wrong; this file is a snapshot taken from the file via the Figma MCP.
 
 ## Rules
-- **Red is for SOS only.** Tokens `--sos`, `--sos-hi`, `--sos-lo`, `--sos-edge`, `--print-sos` appear only on the SOS button, the SOS slip band and the SOS ring. Warnings and errors, including "Too long", use amber (`--amber`, `--meter-warn`).
+- **Red is for SOS only.** Tokens `--sos`, `--sos-hi`, `--sos-lo`, `--sos-edge`, `--print-sos` appear only on the SOS button, the SOS slip band and the SOS ring. The SOS card (Figma `321:35`), the Stamp, the quick keys, the Finding hint and the Location and I'm safe slips use no red token. The "OLD" chip is amber (`--meter-warn`), never red. Warnings and errors, including "Too long", use amber (`--amber`, `--meter-warn`).
 - **Phosphor green (`--phosphor`) appears only inside glass:** the status window readout, the scope, the group key display and check-word chips. LED lenses use `--green`. The raised signal line uses `--signal`.
 - **Fonts are bundled locally.** No remote font URLs. Details and licenses: `tech.md` (Stack, Fonts). Bundle only the weights listed below.
-- **Respect reduced motion.** Under `@media (prefers-reduced-motion: reduce)` drop the power-on LED sweep and CRT warm-up, the switch spring, line-by-line slip printing, the signal-line pulse, the ghost-text resolve and the sheet slide. Jump straight to the end state. Functional progress (SOS 2 s ring, Transmit airtime strip) still shows, without easing flourishes.
+- **Respect reduced motion.** Under `@media (prefers-reduced-motion: reduce)` drop the power-on LED sweep and CRT warm-up, the switch spring, line-by-line slip printing, the signal-line pulse, the ghost-text resolve and the sheet slide. Jump straight to the end state. Functional progress (SOS 2 s ring, SOS card 5 s countdown bar, Transmit airtime strip) still shows, without easing flourishes. Under reduced motion the SOS card bar empties in 5 steps and the Send now key does not press down.
 - Every sound event also has a visual and haptic cue. Tap targets stay large for stress use.
 - Use tokens, not literal hex values. One literal has no token: `#040504` (LED bezel ring).
 
@@ -120,6 +120,15 @@ Families: Barlow Condensed (silkscreen, keycaps, titles), IBM Plex Sans (body), 
 | Slip meta line | IBM Plex Mono SemiBold | 10.5 / 13.65 | 1.05, UC |
 | Slip body | IBM Plex Mono Medium | 15 / 21.75 | 0 |
 | Slip location text | IBM Plex Mono Regular | 12.5 / normal | 0 |
+| Slip coordinates (Location slip) | IBM Plex Mono SemiBold | 17 / 22.1 | 0.34 |
+| Slip kicker ("I’M SAFE", "LOCATION") | IBM Plex Mono Bold | 12 / 12 | 2.4, in a 1.5 px `--print-hop` border, radius 4 |
+| Stamp label ("I’m safe.", "Location") | Barlow Condensed SemiBold | 12 / 12 | 0 |
+| Stamp age ("position from 3 min ago") | IBM Plex Mono Regular | 10 / 10 | 0 |
+| Stamp Old chip ("OLD") | Barlow Condensed Bold | 11 / 11, UC | 0 |
+| SOS card Send now key | Barlow Condensed SemiBold | 16 / 16 | 1.6, UC |
+| SOS card notice | IBM Plex Sans SemiBold | 12 / 17.4 | 0 |
+| SOS card text | IBM Plex Sans Regular | 12 / 17.4 | 0 |
+| Finding hint Cancel | Barlow Condensed SemiBold | 12 / 12 | 1.2, UC, underlined |
 | SOS band ("*** SOS ***") | IBM Plex Mono Bold | 13 / 13 | 3.9 |
 | SOS band, small | IBM Plex Mono Bold | 12 / 12 | 2.4 |
 | Sheet fine print | IBM Plex Mono Regular | 9 and 9.5 / normal | 0 |
@@ -146,7 +155,8 @@ Recipes as used in Figma. Roles are inferred from the shape of the value.
 | Dark keycap lift | `0 0 0 1px var(--key-edge), 0 3px 0 var(--key-edge), 0 8px 14px -6px rgba(0,0,0,.55)` |
 | SOS cap | `0 3px 0 var(--sos-edge), 0 7px 10px rgba(0,0,0,.5)` |
 | Meter segment glow (Over) | `0 0 4px rgba(255,178,26,.55)` (`--amber` at 55%) |
-| Slip | `0 1px 1px rgba(0,0,0,.2), 0 5px 7px rgba(0,0,0,.08)` |
+| Slip (also the SOS card) | `0 1px 1px rgba(0,0,0,.2), 0 5px 7px rgba(0,0,0,.08)` |
+| Stamp (`--shadow-stamp`, Figma `321:30`) | `inset 0 0 0 1px var(--plate-lo), 0 1px 1px rgba(0,0,0,.12)` |
 | Sheet | `0 0 0 1px rgba(0,0,0,.08), 0 -12px 40px rgba(0,0,0,.28)` |
 
 Sheet scrim: `--scrim` at 45% with `backdrop-filter: blur(3px)`. Panel hairline border `rgba(255,255,255,.07)`.
@@ -168,12 +178,15 @@ Component sets on the Components page, with variants. Build each as a Preact com
 | Channel switch | Position: Room, Call, Quiet | Slide switch. Thumb springs between positions. Arrow keys move it. Room = audible fastest, Call = dual-tone fastest (1.1-2.6 kHz), Quiet = ultrasound. |
 | Message well | Meter: Normal, Over | Recessed field, 24-segment byte meter (segments 6 px tall, radius 1, unlit `rgba(0,0,0,.09)`) and real encoder airtime. Counts UTF-8 bytes. Lit segments = `ceil(bytes * 24 / limit)`. Colours are positional: segments 1 to 19 `--meter-ok`, segments 20 to 24 `--meter-warn`. Over the limit: all 24 segments `--amber` with a 4 px amber glow, the byte count in bold `--ink`, the label "Too long", Transmit disabled. Never red. |
 | Transmit key | State: Default, Sending, Disabled | Sub-label shows ATDT and airtime. Sending: label stays lit, light strip fills for the airtime. Disabled when off, empty, too long or busy. |
-| SOS button | State: Default, Holding, Disabled | Hold to send, in a recessed collar. Holding: cap pressed, red ring fills over 2 s. Early release cancels. |
+| SOS button | State: Default, Holding, Disabled | 78 x 78 cap in a recessed collar, label "Hold 2 s" below (78 x 95 slot). Hold 2 s sends SOS. Holding: cap pressed (3 px down), red ring (`--sos-hi`) fills over 2 s in steps, no easing. Early release cancels. A tap shows Send SOS now for 5 s. SOS is always sent open. Leaving the page (hidden or blur) cancels a hold. |
+| SOS card | none | Figma `321:35`. 304 px wide, `--cap`, radius 8, padding 12, gap 10, Slip shadow. Floats above the SOS slot without moving the layout. Dark Send now key 280 x 48 (`--key` gradient, dark keycap lift, `--ink-on-key`), then a notice (SemiBold, `--ink`), then the honesty text and the hold tip (Regular, `--ink-2`). A 3 px `--ink-2` bar along the bottom empties over the 5 s window. No red token. Amber focus outline. |
+| Stamp | Kind: I'm safe, Location, Location old | Figma `321:30` (variants `321:8`, `321:14`, `321:22`). 28 px high tag at the top of the well, `--cap`, radius 4, `--shadow-stamp`. 16 px icon (check in `--meter-ok`, pin in `--ink`), label, Age_Text (Location only), and a 28 x 28 clear button with an `--ink-2` × (44 x 44 hit area). Old: an "OLD" chip, `--ink` on `--meter-warn`, radius 3, beside the unchanged Age_Text. Display only, never sent. |
+| Finding hint | none | Figma `321:40`. Readout hint in the status window while the position is read, 44 px high, `--ink-on-glass`. Cancel control at the right: Barlow Condensed SemiBold 12, tracking 1.2, underlined, `--ink-on-glass-strong`, 44 px hit area. |
 | Listen latch | State: Listening, Off, No mic, Disabled | Latching button with indicator light. No mic means microphone denied. Disabled means powered off. |
-| Slip | Type: Sent, Heard, Relayed, SOS, System notice, Update ready, Locked, Locked (no key), Location, I'm safe | Thermal slip on the Tape. Meta line: direction, hop, mode, time, passed-on count. Heard slips have "Pass it on → hop N". SOS slips print a red band. Figma names the no-key variant `Type=Type=Locked, no key`. |
+| Slip | Type: Sent, Heard, Relayed, SOS, System notice, Update ready, Locked, Locked (no key), Location, I'm safe | Thermal slip on the Tape. Meta line: direction, hop, mode, time, passed-on count. Heard slips have "Pass it on → hop N". SOS slips print a red band. I'm safe and Location slips open with a green kicker tag ("I’M SAFE", "LOCATION", `--print-hop`, no red). A Location slip shows the coordinates, then either a bearing arrow with the distance from this phone ("At your position" when under the threshold) or the Near line, then "Position may be inaccurate" (Slip note) when the accuracy is poor, then the location honesty note. Figma names the no-key variant `Type=Type=Locked, no key`. |
 | Sheet | Type: Onboarding 1, 2, 3, Microphone, Key open, Key create, Key share, Key join, Key offer, Install | Screwed sub-panel that slides over a 45% scrim with 3 px blur. Grip, two screws, kicker, title, body, two-button row (light secondary, dark primary). |
 | Group key bar | State: Open, Locked | Glass key display plus Key/Share mini key. Open: grey open padlock, "Open channel · Anyone nearby can read". Locked: phosphor closed padlock, group name, four check words. |
-| Quick keys | none | Mini keys under the message well. "I'm safe" prefixes the message with "✓ I'm safe." "Location" inserts GPS coordinates (works offline). |
+| Quick keys | none | Figma `270:389`. Two light mini keys under the message well, 304 x 40, gap 8, radius 10, 14 px icon, Barlow Condensed mini-key label (44 px hit area, amber focus ring). I’m safe and Location stage a message in the well, and Transmit sends it. Location reads the position once, on its tap. A staged key stays pressed in (`aria-pressed`); while a position is read it is dimmed (`aria-busy`). The staged message shows as a Stamp in the well. |
 | Notice | Type: Install | Raised caution plate with an amber LED. Optional mini key. |
 | Check words | none | Four words from the group key, on glass chips in phosphor. Must match on both phones before joining. |
 | Group code card | none | Paper card with the scannable code and the group name. |

@@ -10,9 +10,9 @@ const SLOTS = {
   sos: { width: 78, height: 95 },
 } as const;
 const TRANSMIT = { width: 210, height: 72 };
-// Figma_Main spacing around Transmit with the slots collapsed (docs/figma-source-map.md, "Main screen spacing (Figma_Main)").
-const GAP_WELL_TO_TRANSMIT = 8;
-const GAP_TRANSMIT_TO_TAPE = 20;
+// Figma_Main gaps with the slots mounted (docs/figma-source-map.md: 8 + 40 + 8 + 6 + 11.5 and 11.5 + 20).
+const GAP_WELL_TO_TRANSMIT = 73.5;
+const GAP_TRANSMIT_TO_TAPE = 31.5;
 // Caption row (273:150, bottom 22) to well (273:155, top 30): 8 px.
 const GAP_CAPTION_TO_WELL = 8;
 const TOL = 1;
@@ -25,7 +25,7 @@ async function box(page: import("@playwright/test").Page, selector: string) {
   return r;
 }
 
-test("live app: the group key slot holds the Open bar, the other two measure 0 x 0 and Transmit fills its row", async ({
+test("live app: all three slots are mounted at their Figma sizes", async ({
   page,
 }) => {
   await page.goto("/");
@@ -36,31 +36,20 @@ test("live app: the group key slot holds the Open bar, the other two measure 0 x
   const key = await box(page, '[data-slot="group-key"]');
   expect(Math.abs(key.width - SLOTS["group-key"].width)).toBeLessThanOrEqual(TOL);
   expect(Math.abs(key.height - SLOTS["group-key"].height)).toBeLessThanOrEqual(TOL);
-  for (const name of ["quick-keys", "sos"]) {
-    const s = await page
-      .locator(`[data-slot="${name}"]`)
-      .evaluate((el) => {
-        const b = el.getBoundingClientRect();
-        const cs = getComputedStyle(el);
-        return {
-          width: b.width,
-          height: b.height,
-          margin: cs.margin,
-          padding: cs.padding,
-        };
-      });
-    expect(s.width, `${name} width`).toBe(0);
-    expect(s.height, `${name} height`).toBe(0);
-    expect(s.margin, `${name} margin`).toBe("0px");
-    expect(s.padding, `${name} padding`).toBe("0px");
+  // quick-actions 17.1 / 18.1, ui-shell 13.1: the quick keys (304 x 40) and SOS (78 x 95) slots are mounted too.
+  for (const name of ["quick-keys", "sos"] as const) {
+    const s = await box(page, `[data-slot="${name}"]`);
+    expect(Math.abs(s.width - SLOTS[name].width), `${name} width ${s.width}`).toBeLessThanOrEqual(TOL);
+    expect(Math.abs(s.height - SLOTS[name].height), `${name} height ${s.height}`).toBeLessThanOrEqual(TOL);
   }
   const row = await box(page, ".actions-row");
   const tx = await box(page, ".transmit-key");
-  expect(Math.abs(tx.width - row.width)).toBeLessThanOrEqual(TOL);
+  // Beside the mounted SOS slot, Transmit returns to its Figma width (ui-shell design, requirement 15).
+  expect(Math.abs(tx.width - TRANSMIT.width)).toBeLessThanOrEqual(TOL);
+  expect(Math.abs(row.width - SLOTS["group-key"].width)).toBeLessThanOrEqual(TOL);
   expect(Math.abs(tx.height - TRANSMIT.height)).toBeLessThanOrEqual(TOL);
 
-  // The slots add no spacing, but the visible neighbours keep the Figma gaps: well to Transmit
-  // (8 px, the Message grid gap) and Transmit to Tape (20 px, the part gap).
+  // With the slots mounted the gaps equal the measured Figma gaps: well to Transmit 73.5 px and Transmit to Tape 31.5 px.
   const well = await box(page, ".part-well");
   const tape = await box(page, ".part-tape");
   const caption = await box(page, ".message-block > .silk-label");

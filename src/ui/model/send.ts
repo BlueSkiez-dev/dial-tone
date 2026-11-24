@@ -4,16 +4,13 @@ import {
   GGWAVE_MAX_PAYLOAD,
   makeFrames,
   newMessageId,
+  SEND_TTL,
   splitPayload,
 } from "../../protocol/index";
 import { wellLimit } from "./meter";
 
-/**
- * Number of pass-ons a sent message survives. A message sent with TTL 3 can be
- * relayed three times and no more. The 4-bit field allows 0..15. The relay
- * spec owns the rule.
- */
-export const SEND_TTL = 3;
+/** Defined in src/protocol (budget.ts); re-exported for existing imports. */
+export { SEND_TTL };
 
 export type BuildError = "EMPTY" | "TOO_LONG" | "ID_FAILED" | "FRAME_FAILED";
 

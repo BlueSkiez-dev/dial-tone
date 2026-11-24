@@ -16,7 +16,14 @@ export type NoticeKey =
   | "key-may-be-cleared"
   | "key-gone"
   | "key-store-corrected"
-  | "send-failed";
+  | "send-failed"
+  | "quick-too-long"
+  | "sos-not-sealable"
+  | "location-denied"
+  | "location-unavailable"
+  | "location-timeout"
+  | "location-unsupported"
+  | "location-invalid";
 
 /** Routing facts of a heard frame, kept in memory only and never persisted. */
 export interface RelayMeta {
@@ -25,6 +32,22 @@ export interface RelayMeta {
   readonly multi: boolean;
   readonly keyOffer: boolean;
 }
+
+/** A position carried by a quick-action LOCATION slip. */
+export interface QuickPlace {
+  readonly lat: number;
+  readonly lon: number;
+  readonly accuracyM: number;
+}
+
+/** Where a heard position lies relative to this phone's own position. */
+export type NearView =
+  | { readonly kind: "here" }
+  | {
+      readonly kind: "away";
+      readonly meters: number;
+      readonly bearing: number;
+    };
 
 export type Slip =
   | {
@@ -37,6 +60,12 @@ export type Slip =
       readonly airtimeMs: number;
       /** Group_Name the message was sealed under; absent for an open send. */
       readonly group?: string;
+      /** Quick action this slip was sent as. Absent for a TEXT send. */
+      readonly quick?: "sos" | "safe" | "location";
+      /** SOS only: the Send_Mode was Locked when it went out, so the slip adds the SOS_Open_Notice. */
+      readonly sosWhileLocked?: true;
+      /** LOCATION only. Memory only: never persisted. */
+      readonly place?: QuickPlace;
     }
   | {
       readonly kind: "heard";
@@ -71,6 +100,43 @@ export type Slip =
       readonly passedOn?: true;
     }
   | {
+      /** A heard SOS, plain or opened from a sealed frame. */
+      readonly kind: "sos";
+      readonly id: string;
+      readonly at: number;
+      readonly text: string;
+      readonly bytes: number;
+      readonly hop: number;
+      readonly group?: string;
+      readonly relay?: RelayMeta;
+      readonly passedOn?: true;
+    }
+  | {
+      readonly kind: "safe";
+      readonly id: string;
+      readonly at: number;
+      readonly text: string;
+      readonly bytes: number;
+      readonly hop: number;
+      readonly group?: string;
+      readonly relay?: RelayMeta;
+      readonly passedOn?: true;
+    }
+  | {
+      readonly kind: "location";
+      readonly id: string;
+      readonly at: number;
+      readonly text: string;
+      readonly bytes: number;
+      readonly hop: number;
+      readonly group?: string;
+      readonly place: QuickPlace;
+      /** Distance and direction from this phone, added at print time. Never persisted. */
+      readonly near?: NearView;
+      readonly relay?: RelayMeta;
+      readonly passedOn?: true;
+    }
+  | {
       readonly kind: "system";
       readonly id: string;
       readonly at: number;
@@ -83,11 +149,11 @@ export type Slip =
   | { readonly kind: "update-ready"; readonly id: string; readonly at: number };
 
 /**
- * Gallery-only slip kinds, rendered by the Slip component but never created by the live app.
- * `locked` and `locked-no-key` are live kinds of `Slip` since the crypto spec.
+ * Gallery-only slip kind, rendered by the Slip component but never created by the live app.
+ * `locked`, `locked-no-key`, `sos`, `safe` and `location` are live kinds of `Slip`.
  */
 export interface GallerySlip {
-  readonly kind: "relayed" | "sos" | "location" | "safe";
+  readonly kind: "relayed";
   readonly id: string;
   readonly at: number;
   readonly text?: string;

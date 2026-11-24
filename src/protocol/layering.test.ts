@@ -297,6 +297,11 @@ describe("Protocol_Index", () => {
       "checkWords",
       "keyOfferBody",
       "parseKeyOffer",
+      "encodeLocation",
+      "decodeLocation",
+      "distanceMeters",
+      "bearingDegrees",
+      "compassPoint",
     ];
     const api: Record<string, unknown> = { ...protocol };
     for (const name of functions) {
@@ -323,6 +328,8 @@ describe("Protocol_Index", () => {
       MAX_FRAMES: protocol.MAX_FRAMES,
       MAX_HOP: protocol.MAX_HOP,
       MAX_TTL: protocol.MAX_TTL,
+      SEND_TTL: protocol.SEND_TTL,
+      SOS_TTL: protocol.SOS_TTL,
     }).toEqual({
       GGWAVE_MAX_PAYLOAD: 140,
       VERSION: 1,
@@ -335,6 +342,8 @@ describe("Protocol_Index", () => {
       MAX_FRAMES: 16,
       MAX_HOP: 15,
       MAX_TTL: 15,
+      SEND_TTL: 3,
+      SOS_TTL: 7,
     });
   });
 

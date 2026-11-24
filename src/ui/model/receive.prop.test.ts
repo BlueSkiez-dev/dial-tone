@@ -154,7 +154,7 @@ describe("Property 6: Receive path", () => {
       fc.property(
         idArb,
         printable,
-        fc.constantFrom(2, 3),
+        fc.constantFrom(5),
         fc.boolean(),
         fc.integer({ min: 0, max: 15 }),
         (id, text, type, encrypted, hop) => {
@@ -463,7 +463,11 @@ describe("Property 13: Held wires and unreadable notices", () => {
         const s = res.slip as Slip;
         if (r.type === 0 && !r.encrypted) {
           expect(s.kind).toBe("heard");
-        } else if (r.type === 0) {
+        } else if (r.type <= 3 && !r.encrypted) {
+          // Quick frames: a quick slip, or unreadable for an undecodable LOCATION body.
+          const quick = ["sos", "safe", "location", "system"];
+          expect(quick).toContain(s.kind);
+        } else if (r.type <= 3) {
           expect(s.kind).toBe("locked-no-key");
           expect(Object.keys(s).sort()).toEqual(
             ["at", "hop", "id", "kind", "relay"].sort(),

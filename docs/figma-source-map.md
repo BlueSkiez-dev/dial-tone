@@ -41,11 +41,14 @@ State 03 frame: 390 x 1302 (Page 390 x 1302.57). Device 370 x 1246.57 at (10, 16
 | Transmit key | `213:343` | 210 x 72 | Default `213:327`, Sending `213:334`, Disabled `213:342` | build |
 | SOS button | `213:377` | 78 x 95 (cap 78, label 11, gap 6) | Default `213:355`, Holding `213:366`, Disabled `213:376` | build |
 | Listen latch | `213:413` | 304 x 26 | Listening `213:388`, Off `213:396`, No mic `213:404`, Disabled `213:412` | build |
-| Slip | `213:481` | 280 wide (heights below) | Sent `213:428`, Heard `213:444`, Relayed `213:459`, SOS `213:480`, System notice `270:444`, Update ready `270:462`, Locked `270:477`, Locked no key `270:540` (named `Type=Type=Locked, no key`), Location `270:569`, I'm safe `270:589` | Sent, Heard, System notice, Update ready: build. Locked, Locked no key: build (spec crypto), Gallery `locked-slip`, `locked-no-key-slip`. Relayed, SOS: component only. Location, I'm safe: component only (see note) |
+| Slip | `213:481` | 280 wide (heights below) | Sent `213:428`, Heard `213:444`, Relayed `213:459`, SOS `213:480`, System notice `270:444`, Update ready `270:462`, Locked `270:477`, Locked no key `270:540` (named `Type=Type=Locked, no key`), Location `270:569`, I'm safe `270:589` | Sent, Heard, System notice, Update ready: build. Locked, Locked no key: build (spec crypto), Gallery `locked-slip`, `locked-no-key-slip`. Relayed: component only. SOS, Location, I'm safe: build (spec quick-actions), printed by the live app (see note) |
 | Sheet | `270:345` | 390 wide (heights below) | Onboarding 1 `270:41`, 2 `270:79`, 3 `270:127`, Microphone `270:155`, Key open `270:179`, Key create `270:205`, Key share `270:244`, Key join `270:269`, Key offer `270:302`, Install `270:344` | Onboarding 1-3, Microphone, Install: build. Key open, Key create, Key share, Key join, Key offer: build (spec crypto), Gallery `key-open`, `key-create`, `key-share` (no Group code card), `key-join` (no "Scan code"), `key-offer` |
 | Group key bar | `270:376` | see "Group key bar and Mode switch" below | Open `270:361`, Loading `318:60`, Locked `270:375`, Locked with switch `318:21`, Held open `318:39` | build (spec crypto); `270:375` Gallery only |
 | Mode switch | `318:18` | 304 x 44 per variant | Mode=Locked, Disabled=No `318:2`; Mode=Open, Disabled=No `318:6`; Mode=Locked, Disabled=Yes `318:10`; Mode=Open, Disabled=Yes `318:14` | build (spec crypto) |
-| Quick keys | `270:389` | 304 x 40 | none | **deferred** |
+| Quick keys | `270:389` | 304 x 40 | none | build (spec quick-actions) |
+| Well stamp set | `321:30` | 28 high, width hugs content | Type=I'm safe `321:8`, Type=Location `321:14`, Type=Location stale `321:22` | build (spec quick-actions) |
+| SOS card | `321:35` | 304 x 172 (height hugs content) | none | build (spec quick-actions) |
+| Finding hint | `321:40` | 276 x 44 | none | build (spec quick-actions) |
 | Notice | `270:401` | 304 x 58 | Install `270:400` | build |
 | Check words | `270:413` | 346 x 36 | none | build (spec crypto), Gallery `check-words` |
 | Group code card | `270:421` | 346 x 268 | none | **deferred** |
@@ -55,7 +58,7 @@ Slip heights: Sent 113.15, Heard 156.65, Relayed 169.30, SOS 177.65, System noti
 
 Sheet heights: Onboarding 1 484, Onboarding 2 479, Onboarding 3 471, Microphone 361, Key open 308, Key create 294, Key share 594, Key join 263, Key offer 344, Install 421.
 
-Note: the Slip variants Relayed, SOS, Location and I'm safe are built as components (so the gallery can show State 08), but the live app never prints them. Locked (`270:477`) and Locked no key (`270:540`) are printed by the live app since the crypto spec.
+Note: the Slip variant Relayed is built as a component only (so the gallery can show State 08). Since the quick-actions spec the live app prints SOS, Location and I'm safe (Heard and Sent variants), see "Quick-actions nodes". Locked (`270:477`) and Locked no key (`270:540`) are printed by the live app since the crypto spec.
 
 ## Group key bar and Mode switch (crypto spec)
 
@@ -91,7 +94,7 @@ Gallery names for every node of crypto Requirement 18.1, as spelled in `src/ui/m
 | Check words | `270:413` | 346 x 36 | build (spec crypto) | `check-words` |
 | New screens 07 to 13 | `249:2` to `255:2` | see "New screens page" | build (spec crypto) | `group-screen-07` to `group-screen-13` |
 
-Still deferred: Group code card `270:421` and New screen 14 `256:2`.
+Still deferred: Group code card `270:421`.
 
 | Mode switch variant | Node id | Size | Details | Status | Gallery name |
 |---|---|---|---|---|---|
@@ -106,7 +109,7 @@ Check words `270:413`: 346 x 36, four chips 26 high at y 10 (sample widths 74, 8
 
 ## Reserved slots on the State 03 faceplate
 
-The faceplate keeps three slots whose content is deferred. The layout must reserve their height so later specs can fill them without moving the rest. Heights from State 03 (`273:2`, Faceplate `273:8`):
+The faceplate keeps three slots whose content came from later specs. The layout reserves their height so filling them moves nothing. The crypto spec fills the Group key bar, and the quick-actions spec fills Quick keys (`QuickKeys`) and SOS (`SosButton`) at these sizes. Heights from State 03 (`273:2`, Faceplate `273:8`):
 
 | Slot | Node id | Height | Detail |
 |---|---|---|---|
@@ -164,18 +167,16 @@ Caption-to-well gap: 30 - 22 = **8 px**, the Message grid gap. Build: `.part-wel
 | 11 Group key, key offered (Key offer sheet) | `253:2`, sheet `253:247` (390 x 344 at y 500.10) | `group-screen-11` | build (spec crypto) |
 | 12 Locked messages in the group | `254:2` (390 x 1539.21) | `group-screen-12` | build (spec crypto) |
 | 13 Locked message without a key | `255:2` (390 x 1608.26) | `group-screen-13` | build (spec crypto) |
-| 14 I'm safe and Location | `256:2` | not built | **deferred** (quick keys) |
+| 14 I'm safe and Location | `256:2` | none yet | build (spec quick-actions); compared with the build in Design QA |
 | 15 Install sheet | `257:2` | `install-sheet` | build |
 | 16 Install notice | `258:2` | `install-notice` | build |
 | 17 Update ready slip | `259:2` | `update-ready` | build |
 
 ## Deferred items
 
-- Quick keys (`270:389`)
 - Group code card (`270:421`)
-- New screen 14, I'm safe and Location (`256:2`)
 
-Built since the crypto spec, no longer deferred: the Key sheets (`270:179`, `270:205`, `270:244`, `270:269`, `270:302`), the Group key bar (`270:376`, with `318:60`, `318:21`, `318:39` and the Gallery-only `270:375`), the Mode switch (`318:18`), Check words (`270:413`), and New screens 07 to 13 (`249:2` to `255:2`).
+Built since the quick-actions spec, no longer deferred: Quick keys (`270:389`), New screen 14 (`256:2`), and the nodes `321:30`, `321:35`, `321:40`. Built since the crypto spec, no longer deferred: the Key sheets (`270:179`, `270:205`, `270:244`, `270:269`, `270:302`), the Group key bar (`270:376`, with `318:60`, `318:21`, `318:39` and the Gallery-only `270:375`), the Mode switch (`318:18`), Check words (`270:413`), and New screens 07 to 13 (`249:2` to `255:2`).
 
 ## Downloaded assets (`public/art/`)
 
@@ -186,8 +187,8 @@ Saved once from asset URLs (State 03 `get_design_context`, `download_assets` on 
 | `signal-line.svg` | State 03 "Signal line" `273:11` | Raised signal line. |
 | `signal-line-vias.svg` | State 03 "Signal line vias" `273:12` | Vias. |
 | `icon-padlock-open.svg` | Group key bar icon (18 x 18, stroke `#8E938E`) | Group key bar Open and Held open. |
-| `icon-check.svg` | Quick key "I'm safe" icon (14 x 14, stroke `#1F2124`) | For the deferred quick keys. |
-| `icon-pin.svg` | Quick key "Location" icon (14 x 14, stroke `#1F2124`) | For the deferred quick keys. |
+| `icon-check.svg` | Quick key "I'm safe" icon (14 x 14, stroke `#1F2124`) | Quick key "I'm safe" (`QuickKeys`) and the Stamp (`321:8`). |
+| `icon-pin.svg` | Quick key "Location" icon (14 x 14, stroke `#1F2124`) | Quick key "Location" (`QuickKeys`) and the Stamp (`321:14`, `321:22`). |
 | `sos-ring.svg` | SOS collar ring (78 x 78) | Progress ring base. |
 | `app-icon-wave.svg` | App icon "embossed wave" (44 x 44) | Vector of the wave only. |
 | `faceplate-grain.png` | Faceplate fill (180 x 180 tile, 5% black noise, shown at 50 px) | Faceplate grain texture. |
@@ -255,3 +256,28 @@ Read with `get_metadata` of `213:286` and `get_design_context` of `182:8`, check
 The Playwright check in `e2e/chassis.spec.ts` ("message well") compares these boxes with a 1 px tolerance. The count is compared against the Message block top, which is the caption row top.
 
 Title deboss (requirement 21.6, approved exception): Figma `182:26` has the fill only. The shadow comes from the Prototype_Reference line 109, see `docs/ui-design-qa.md`.
+
+
+## Quick-actions nodes (spec quick-actions, Figma gaps RESOLVED)
+
+The five gaps the spec had marked as proposals are in Figma on the Components page. These values are read from those nodes and replace the proposals. No element of this section is marked "no Figma node yet" any more. Every control keeps a hit area of at least 44 x 44 px in code, even where the Figma frame is smaller (the × and Cancel hit areas are code, not Figma).
+
+| Component | Node id | Size | Variants (node id) | Status |
+|---|---|---|---|---|
+| Well stamp set | `321:30` | 28 high, width hugs content | Type=I'm safe `321:8`, Type=Location `321:14`, Type=Location stale `321:22` | build (spec quick-actions), `MessageWell` Stamp |
+| SOS card | `321:35` | 304 x 172 with the current copy | none | build (spec quick-actions), `SosConfirm` |
+| Finding hint | `321:40` | 276 x 44 | none | build (spec quick-actions), `StatusWindow` hint with Cancel |
+| Quick keys | `270:389` | 304 x 40 | none | build (spec quick-actions), `QuickKeys` |
+| SOS button | `213:377` | 78 x 95 | Default, Holding, Disabled | build (`SosButton`) |
+
+**Well stamp (`321:30`).** Raised tag, 28 px high, width hugs content. Fill `--cap`, 1 px `--plate-lo` inside edge, drop shadow `0 1 1 rgba(0,0,0,.12)` (`--shadow-stamp`), radius 4. Icon 16 px (check in `--meter-ok` for `321:8`, pin in `--ink` for `321:14` and `321:22`). Label Barlow Condensed SemiBold 12, `--ink`. Age_Text IBM Plex Mono 10, `--ink-2`, also when stale. The stale variant `321:22` adds the Old_Chip "OLD": Barlow Condensed Bold 11, uppercase, `--ink` on `--meter-warn`, radius 3. Amber is the chip fill only, never a text colour. The × clear glyph is 16 px `--ink-2` in a 28 px frame (hit area 44 x 44 in code, a `::after` overlay).
+
+**SOS card (`321:35`).** 304 wide, height hugs content (172 px with the current copy). Padding 12, gap 10, fill `--cap`, radius 8, Slip shadow. No red token. Children in order:
+1. "Send SOS now" key, 280 x 48, Transmit key styling, Barlow Condensed SemiBold 16, uppercase, tracking 1.6, `--ink-on-key`.
+2. SOS_Open_Notice: "SOS is sent open so anyone nearby can read it." IBM Plex Sans SemiBold 12, `--ink`.
+3. SOS_Honesty: "It reaches only phones running Dial Tone within earshot, or phones that pass it on. It does not call emergency services." IBM Plex Sans Regular 12, `--ink-2`.
+4. SOS_Hold_Tip: "Hold SOS for 2 s to send without this step." IBM Plex Sans Regular 12, `--ink-2`. SOS card only, never on the Sent SOS slip.
+
+**Finding hint (`321:40`).** 276 x 44, inside the status window glass. "Finding your position…" IBM Plex Mono Medium 11.5, `--ink-on-glass`. "Cancel" Barlow Condensed SemiBold 12, uppercase, tracking 1.2, underlined, `--ink-on-glass-strong`, 44 px hit area in code, no red and no `--phosphor`.
+
+Slip variants printed by the live app since this spec: SOS `213:480` (177.65 high), Location `270:569` (216.99), I'm safe `270:589` (158.90), plus the quick Sent variants. Design QA compares the built screens with New screen 14 (`256:2`) and these nodes (`docs/ui-design-qa.md`).

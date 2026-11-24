@@ -35,19 +35,19 @@ describe("SosButton", () => {
 });
 
 describe("GallerySlip", () => {
-  it("lists only relayed, sos, location and safe", () => {
+  it("lists only relayed", () => {
     const src = readFileSync("src/ui/model/tape.ts", "utf8");
     const body = /interface GallerySlip \{([\s\S]*?)\n\}/.exec(src)?.[1] ?? "";
     const union = /kind: ([^;]+);/.exec(body)?.[1] ?? "";
     const kinds = [...union.matchAll(/"([a-z-]+)"/g)].map((m) => m[1]);
-    expect(kinds).toEqual(["relayed", "sos", "location", "safe"]);
+    expect(kinds).toEqual(["relayed"]);
   });
 });
 
 describe("QuickKeys and GroupKeyBar", () => {
   it("quick keys show both labels", () => {
     const html = renderToString(QuickKeys({}));
-    expect(html).toContain("I'm safe");
+    expect(html).toContain("I’m safe");
     expect(html).toContain("Location");
   });
 

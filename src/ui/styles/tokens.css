@@ -235,6 +235,9 @@
   --shadow-sos-cap: 0 3px 0 var(--sos-edge), 0 7px 10px rgba(0, 0, 0, 0.5);
   --shadow-meter-over: 0 0 4px var(--amber-55);
   --shadow-well-inset: inset 0 2px 4px rgba(0, 0, 0, 0.2); /* Figma 213:286 */
+  /* Figma 321:30: Stamp edge and drop. */
+  --shadow-stamp:
+    inset 0 0 0 1px var(--plate-lo), 0 1px 1px rgba(0, 0, 0, 0.12);
   --shadow-slip: 0 1px 1px rgba(0, 0, 0, 0.2), 0 5px 7px rgba(0, 0, 0, 0.08);
   --shadow-sheet:
     0 0 0 1px rgba(0, 0, 0, 0.08), 0 -12px 40px rgba(0, 0, 0, 0.28);

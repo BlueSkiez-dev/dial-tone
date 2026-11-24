@@ -2,12 +2,18 @@ import { render } from "preact";
 import { cpuFlagFromSearch } from "../audio";
 import { GalleryPart } from "./components/GalleryPart";
 import { Screen, type ScreenActions } from "./components/Screen";
-import { type Controller, createController } from "./controller";
-import { installE2eHook } from "./e2e-hook";
+import { type Controller, createController, realClock } from "./controller";
+import {
+  createScriptedPositionReader,
+  installE2eHook,
+  isE2eEnabled,
+  type ScriptedPositionReader,
+} from "./e2e-hook";
 import { createKeyStore } from "./key-store";
 import { LiveApp } from "./live";
 import { galleryFixture, isGalleryName } from "./model/gallery";
 import type { StorageLike } from "./model/persist";
+import { createPositionReader } from "./position-reader";
 import { type RegisterSw, startPwa } from "./pwa";
 import { createRealTransport, type UiTransport } from "./transport-seam";
 import "./styles/fonts.css";
@@ -47,6 +53,14 @@ const GALLERY_ACTIONS: ScreenActions = {
   stayInGroup: noop,
   leaveGroup: noop,
   listenForKey: noop,
+  stageSafe: noop,
+  stageLocation: noop,
+  cancelLocate: noop,
+  clearStage: noop,
+  sosPointer: noop,
+  sosKey: noop,
+  sosCancel: noop,
+  sosConfirm: noop,
 };
 
 function prefersReducedMotion(): boolean {
@@ -90,28 +104,51 @@ function browserStorage(): StorageLike | null {
 }
 
 /** FakeTransport on `vite dev` unless `?transport=real`, otherwise the real transport. */
-async function chooseTransport(params: URLSearchParams): Promise<UiTransport> {
+async function chooseTransport(
+  params: URLSearchParams,
+  position: ScriptedPositionReader | null,
+): Promise<UiTransport> {
   if (import.meta.env.DEV && params.get("transport") !== "real") {
     const { createFakeTransport } = await import("./fake-transport");
     const { DevPanel } = await import("./dev-panel");
     const fake = createFakeTransport();
     const host = document.createElement("div");
     document.body.append(host);
-    render(<DevPanel fake={fake} />, host);
+    render(
+      <DevPanel
+        fake={fake}
+        {...(position ? { position: position.setScript } : {})}
+      />,
+      host,
+    );
     return fake;
   }
   return createRealTransport();
 }
 
 async function renderLive(root: HTMLElement, params: URLSearchParams) {
-  const transport = await chooseTransport(params);
+  // The scripted reader exists only for ?e2e=1 or `vite dev`. A normal session
+  // gets the plain real reader.
+  const realReader = createPositionReader(realClock);
+  const scripted =
+    import.meta.env.DEV || isE2eEnabled(window.location.search)
+      ? createScriptedPositionReader(realReader, realClock)
+      : null;
+  const transport = await chooseTransport(params, scripted);
   const controller: Controller = createController({
     transport,
     storage: browserStorage(),
     keyStore: createKeyStore(),
+    positionReader: scripted ? scripted.reader : realReader,
   });
   // Test hook for Playwright; absent unless the URL has ?e2e=1.
-  installE2eHook(window, window.location.search, controller, transport);
+  installE2eHook(
+    window,
+    window.location.search,
+    controller,
+    transport,
+    scripted ?? undefined,
+  );
   // Write pending state when the page goes away.
   window.addEventListener("pagehide", () => controller.flush());
   document.addEventListener("visibilitychange", () => {

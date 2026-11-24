@@ -1,6 +1,7 @@
-import { draftView } from "./draft";
 import { sendModeOf } from "./group-model";
 import type { UiState } from "./reducer";
+import { sendBlock } from "./staging";
+import { wellView } from "./well";
 
 export type LedId = "MR" | "AA" | "CD" | "OH" | "RD" | "SD";
 export type ResultCode =
@@ -28,7 +29,35 @@ export type HintKey =
   | "latch-off"
   | "no-mic"
   | "too-long"
-  | "sos-hold";
+  | "sos-hold"
+  | "finding"
+  | "still-finding"
+  | "position-old"
+  | "search-cancelled"
+  | "sos-heard"
+  | "staged-safe"
+  | "staged-location"
+  | "already-staged"
+  | "already-reading"
+  | "cleared"
+  /** Announce-only: reach the aria-live region, never the visible hint. */
+  | "sos-confirm-open"
+  | "sos-confirm-open-locked"
+  | "sos-confirm-closed";
+
+/** Flash keys that reach the aria-live region only. */
+export type AnnounceKey =
+  | "sos-confirm-open"
+  | "sos-confirm-open-locked"
+  | "sos-confirm-closed";
+
+function isAnnounceOnly(key: string): key is AnnounceKey {
+  return (
+    key === "sos-confirm-open" ||
+    key === "sos-confirm-open-locked" ||
+    key === "sos-confirm-closed"
+  );
+}
 
 export interface StatusView {
   readonly leds: Readonly<Record<LedId, boolean>>;
@@ -36,9 +65,19 @@ export interface StatusView {
   readonly hintKey: HintKey;
   /** Shown beside ATDT while sending. */
   readonly airtimeMs: number | null;
+  /** True while a Location read is in progress (Cancel_Control). */
+  readonly cancelable: boolean;
+  /** True only for the sos-hold row: the window adds the SOS_Open_Notice line. */
+  readonly sosOpen: boolean;
+  /** Live announce-only flash, for the hidden part of the aria-live region. */
+  readonly announce: AnnounceKey | null;
 }
 
-export type TransmitState = "default" | "sending" | "disabled";
+/**
+ * "soft": aria-disabled and focusable. Activation announces why nothing is
+ * sent (reading, stale or no position). Every other blocked state is "disabled".
+ */
+export type TransmitState = "default" | "sending" | "disabled" | "soft";
 export type ListenState = "listening" | "off" | "no-mic" | "disabled";
 export type SignalDirection = "idle" | "up" | "down";
 
@@ -65,7 +104,15 @@ function leds(on: readonly LedId[]): Record<LedId, boolean> {
 /** First matching row of the table in requirement 8.3 wins. */
 export function statusView(s: UiState, now: number): StatusView {
   if (s.power === "off") {
-    return { leds: leds([]), code: "— — —", hintKey: "off", airtimeMs: null };
+    return {
+      leds: leds([]),
+      code: "— — —",
+      hintKey: "off",
+      airtimeMs: null,
+      cancelable: false,
+      sosOpen: false,
+      announce: null,
+    };
   }
   if (s.power === "selftest") {
     return {
@@ -73,8 +120,12 @@ export function statusView(s: UiState, now: number): StatusView {
       code: "ATZ",
       hintKey: "selftest",
       airtimeMs: null,
+      cancelable: false,
+      sosOpen: false,
+      announce: null,
     };
   }
+  const reading = s.staging?.type === "location" && s.staging.reading;
   const oh: LedId[] = s.channel === "call" ? ["OH"] : [];
   const live = s.mic === "live";
   /** AA follows listening in every powered-on row (Figma, user decision). */
@@ -89,6 +140,12 @@ export function statusView(s: UiState, now: number): StatusView {
     code,
     hintKey,
     airtimeMs,
+    cancelable: reading,
+    sosOpen: hintKey === "sos-hold",
+    announce:
+      s.flash !== null && now < s.flash.until && isAnnounceOnly(s.flash.key)
+        ? s.flash.key
+        : null,
   });
 
   if (s.fault !== null) return row(["MR"], "ERROR", "fault");
@@ -96,35 +153,56 @@ export function statusView(s: UiState, now: number): StatusView {
   if (s.tx.phase === "sending") {
     return row(["MR", "SD"], "ATDT", "sending", s.tx.airtimeMs);
   }
-  if (now < s.connectUntil) return row(["MR", "RD"], "CONNECT", "connect");
+  if (now < s.connectUntil) {
+    return row(["MR", "RD"], "CONNECT", s.connectSos ? "sos-heard" : "connect");
+  }
   if (now < s.carrier.shownUntil) {
     return row(["MR", "CD"], "CARRIER", "carrier");
   }
-  const tooLong = draftView(s.draft, sendModeOf(s.group)).status === "too-long";
+  const tooLong =
+    wellView(s.draft, s.staging, sendModeOf(s.group)).status === "too-long";
+  /** Idle rows: first match wins. */
+  const idleHint = (fallback: HintKey): HintKey => {
+    if (s.sos.hold !== null) return "sos-hold";
+    if (tooLong && (aa.length > 0 || NO_MIC.includes(s.mic))) return "too-long";
+    if (
+      s.flash !== null &&
+      now < s.flash.until &&
+      !isAnnounceOnly(s.flash.key)
+    ) {
+      return s.flash.key;
+    }
+    if (reading) return "finding";
+    if (sendBlock(s.staging, now) === "stale") return "position-old";
+    return fallback;
+  };
   if (aa.length > 0) {
     return row(
       ["MR"],
       "OK",
-      tooLong ? "too-long" : s.micProcessingWarn ? "processing" : "listening",
+      idleHint(s.micProcessingWarn ? "processing" : "listening"),
     );
   }
   if (NO_MIC.includes(s.mic)) {
-    return row(["MR"], "OK", tooLong ? "too-long" : "no-mic");
+    return row(["MR"], "OK", idleHint("no-mic"));
   }
   return row(
     ["MR"],
     "NO CARRIER",
-    s.latchPressed && live ? "hidden" : "latch-off",
+    idleHint(s.latchPressed && live ? "hidden" : "latch-off"),
   );
 }
-export function transmitState(s: UiState): TransmitState {
+
+/** `now` ages a staged position (sendBlock). */
+export function transmitState(s: UiState, now = 0): TransmitState {
   if (s.power !== "on" || s.fault !== null) return "disabled";
   if (s.tx.phase === "sending") return "sending";
   // crypto Requirement 11.6: no send before the Active_Group is known.
   if (s.group.load === "pending") return "disabled";
-  return draftView(s.draft, sendModeOf(s.group)).status === "ok"
-    ? "default"
-    : "disabled";
+  if (wellView(s.draft, s.staging, sendModeOf(s.group)).status !== "ok") {
+    return "disabled";
+  }
+  return sendBlock(s.staging, now) === null ? "default" : "soft";
 }
 
 /** Independent of `foreground`: a hidden page with a live mic still reads Listening. */

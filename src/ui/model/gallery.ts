@@ -77,7 +77,7 @@ export interface GalleryExtras {
   readonly showQuickKeys: boolean;
   readonly showGroupKeyBar: boolean;
   /** Gallery-only slips printed above the tape (newest first). */
-  readonly demoSlips: readonly GallerySlip[];
+  readonly demoSlips: readonly (Slip | GallerySlip)[];
   /** The group the Gallery name shows. Always `load: "done"` except the Loading bar. */
   readonly group: GroupView;
   /** Set: render only this component, not the device. */
@@ -302,7 +302,14 @@ function build(name: GalleryName): GalleryFixture {
         {
           ...SOS_SLOTS,
           demoSlips: [
-            { kind: "sos", id: "demo-sos", at: T - 2000, hop: 0, mode: "call" },
+            {
+              kind: "sos",
+              id: "demo-sos",
+              at: T - 2000,
+              text: "",
+              bytes: 0,
+              hop: 0,
+            },
           ],
         },
       );

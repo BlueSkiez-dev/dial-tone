@@ -7,6 +7,7 @@ import {
   reassemble,
   SEEN_MAX,
 } from "../../protocol/index";
+import { quickSlipFromBody, slipKindFor } from "./quick-slip";
 import { type RelayMeta, type Slip, sanitizeText } from "./tape";
 
 export interface ReceiveState {
@@ -35,6 +36,11 @@ export const EMPTY_RECEIVE: ReceiveState = {
 
 const TYPE_TEXT = 0;
 const TYPE_KEY_OFFER = 4;
+
+/** LOCATION (1), SAFE (2) and SOS (3). */
+function isQuick(type: number): boolean {
+  return type >= 1 && type <= 3;
+}
 
 /** What the controller does with one classified frame. */
 export type Action =
@@ -196,6 +202,23 @@ export function classifyFrame(
     return { next, action: { kind: "key-offer", frame } };
   }
 
+  if (isQuick(h.type) && h.total <= 1) {
+    if (h.encrypted) return { next, action: { kind: "sealed", frame } };
+    return {
+      next,
+      action: {
+        kind: "slip",
+        slip: quickSlipFromBody(h, frame.body, null, atMs, {
+          hop: h.hop,
+          ttl: h.ttl,
+          multi: false,
+          keyOffer: false,
+        }),
+        holdsWire: canRelay(h),
+      },
+    };
+  }
+
   if (h.type === TYPE_TEXT && h.encrypted) {
     // A later frame of a sealed message that already failed or finished prints nothing.
     if (h.total > 1 && rs.closed.includes(hex(h.messageId))) {
@@ -260,14 +283,16 @@ export function commitSealed(
       multi: false,
       keyOffer: false,
     };
-    return {
-      next: rs,
-      slip:
-        plaintext !== null
-          ? locked(id, atMs, plaintext, c.group as string, relay)
-          : lockedNoKey(id, atMs, relay),
-      holdsWire: canRelay(h),
-    };
+    const kind = slipKindFor(h, plaintext !== null);
+    let slip: Slip;
+    if (plaintext === null || kind === "locked-no-key") {
+      slip = lockedNoKey(id, atMs, relay);
+    } else if (isQuick(h.type)) {
+      slip = quickSlipFromBody(h, plaintext, c.group, atMs, relay);
+    } else {
+      slip = locked(id, atMs, plaintext, c.group as string, relay);
+    }
+    return { next: rs, slip, holdsWire: canRelay(h) };
   }
 
   const msgHex = hex(h.messageId);

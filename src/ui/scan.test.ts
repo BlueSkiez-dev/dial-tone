@@ -642,3 +642,158 @@ describe("crypto source scan (crypto 15.9, 19.8, 19.9)", () => {
     }
   });
 });
+
+/**
+ * Quick-actions source scans (task 11.4).
+ *
+ * **Validates: Requirements 11.7, 16.4, 16.5, 16.6, 16.7, 17.1, 17.2, 19.20, 21.5, 23.10**
+ */
+describe("quick-actions source scan (quick-actions 19.20)", () => {
+  /** Non-test source under src, with the harness (test support) left out. */
+  const srcFiles = load(srcDir, [".ts", ".tsx"], srcDir).filter(
+    (s) => !isTest(s) && s.base !== "controller.quick.harness.ts",
+  );
+  const named = (re: RegExp) =>
+    srcFiles.filter((s) => re.test(s.code)).map((s) => s.name);
+
+  it("names navigator.geolocation only in position-reader.ts", () => {
+    expect(srcFiles.length).toBeGreaterThan(100);
+    expect(named(/\bnavigator\s*\.\s*geolocation\b/)).toEqual([
+      "ui/position-reader.ts",
+    ]);
+  });
+
+  it("uses watchPosition nowhere", () => {
+    expect(named(/\bwatchPosition\b/)).toEqual([]);
+  });
+
+  it("has no fetch in the quick-actions files", () => {
+    for (const s of srcFiles) {
+      if (
+        !/(quick|position-reader|geo\.ts|location\.ts|sos-|staging|near\.ts|Sos|Quick|Stamp|MessageWell)/.test(
+          s.name,
+        )
+      ) {
+        continue;
+      }
+      expect(s.code, s.name).not.toMatch(/\bfetch\s*\(/);
+    }
+  });
+
+  it("has no safeStamp, locationStamp or sosReach left", () => {
+    expect(named(/\b(safeStamp|locationStamp|sosReach)\b/)).toEqual([]);
+  });
+
+  it("imports sealBody only in the builder, the TEXT path and the Controller wiring", () => {
+    expect(named(/\bsealBody\b/).sort()).toEqual([
+      "protocol/group-cipher.ts",
+      "protocol/index.ts",
+      "ui/controller.ts",
+      "ui/model/quick-send.ts",
+      "ui/model/send-sealed.ts",
+    ]);
+    // The builder takes it as a dependency and never imports the function itself.
+    const builder = srcFiles.find((s) => s.name === "ui/model/quick-send.ts");
+    expect(builder?.code).toMatch(/import\s*\{[^}]*\btype sealBody\b/);
+  });
+
+  it("keeps --sos* and --print-sos out of the SOS card, quick keys, Stamp and status files", () => {
+    const red = /--(sos|sos-hi|sos-lo|sos-edge|print-sos|ink-on-sos)\b/;
+    for (const name of [
+      "components/SosConfirm.css",
+      "components/SosConfirm.tsx",
+      "components/QuickKeys.css",
+      "components/QuickKeys.tsx",
+      "components/MessageWell.css",
+      "components/MessageWell.tsx",
+      "components/StatusWindow.css",
+      "components/StatusWindow.tsx",
+      "components/TransmitKey.tsx",
+    ]) {
+      const s = ui.find((f) => f.name === name);
+      expect(s, name).toBeDefined();
+      expect(s?.code, name).not.toMatch(red);
+    }
+  });
+
+  it("has no Date or DOM global in sos-hold.ts", () => {
+    const guard = ui.find((s) => s.name === "model/sos-hold.ts");
+    expect(guard?.code).toBeDefined();
+    expect(guard?.code).not.toMatch(
+      /\bDate\b|\b(window|document|navigator|performance|localStorage|HTMLElement|setTimeout|setInterval)\b/,
+    );
+  });
+
+  it("has no literal colour in the quick components", () => {
+    const names = [
+      "components/QuickKeys.css",
+      "components/QuickKeys.tsx",
+      "components/SosButton.tsx",
+      "components/SosConfirm.css",
+      "components/SosConfirm.tsx",
+      "components/MessageWell.css",
+      "components/MessageWell.tsx",
+      "components/SosSlip.tsx",
+    ];
+    for (const name of names) {
+      const s = ui.find((f) => f.name === name);
+      expect(s, name).toBeDefined();
+      expect(s?.code, name).not.toMatch(
+        /#[0-9a-fA-F]{3,8}\b|\b(rgb|rgba|hsl|hsla)\(/,
+      );
+    }
+  });
+
+  it("loads only local assets in the quick components", () => {
+    for (const name of [
+      "components/QuickKeys.tsx",
+      "components/SosButton.tsx",
+      "components/SosConfirm.tsx",
+      "components/MessageWell.tsx",
+    ]) {
+      const s = ui.find((f) => f.name === name);
+      expect(s?.code, name).not.toMatch(/https?:\/\/|\/\/[a-z0-9.-]+\.[a-z]/i);
+    }
+    // Every art file they name is committed, so offline mode has it.
+    for (const art of ["icon-check.svg", "icon-pin.svg", "sos-ring.svg"]) {
+      expect(existsSync(join(rootDir, "public", "art", art)), art).toBe(true);
+    }
+  });
+
+  it("has none of the banned words in the quick copy", () => {
+    const banned = [
+      "military",
+      "bank-grade",
+      "unbreakable",
+      "unhackable",
+      "100%",
+      "completely secure",
+      "radio",
+      "walkie",
+      "internet call",
+      "in the background",
+      "always listening",
+      "keeps listening",
+      "while closed",
+      "while the app is closed",
+      "while the screen is off",
+    ];
+    const quick = [
+      ...copyStrings(copy.quick),
+      copy.slip.safeKicker,
+      copy.slip.locationKicker,
+      copy.status.hints["sos-confirm-open"],
+      copy.status.hints["sos-confirm-closed"],
+      copy.status.hints["sos-hold"],
+    ];
+    expect(quick.length).toBeGreaterThan(30);
+    for (const text of quick) {
+      for (const word of banned) {
+        expect(
+          text.toLowerCase().includes(word),
+          `"${text}" contains "${word}"`,
+        ).toBe(false);
+      }
+    }
+  });
+});

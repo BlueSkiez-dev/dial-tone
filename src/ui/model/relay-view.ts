@@ -15,7 +15,7 @@ const HOP_MAX = 15;
 
 /**
  * Pure decision for the Pass it on action of a Heard_Slip (`heard`, `locked`,
- * `locked-no-key` or the unreadable System slip) and of the `key-offer`
+ * `locked-no-key`, the quick `sos`, `safe` and `location` slips, or the unreadable System slip) and of the `key-offer`
  * System slip. Any other slip returns `none`. The reason order follows
  * `checkRelay` (multi, key offer, no hops, hop limit). A slip that can't be
  * passed on only because of a restart (no relay meta, or no Held_Wire) gets
@@ -38,6 +38,9 @@ export function relayView(
     slip.kind === "heard" ||
     slip.kind === "locked" ||
     slip.kind === "locked-no-key" ||
+    slip.kind === "sos" ||
+    slip.kind === "safe" ||
+    slip.kind === "location" ||
     (slip.kind === "system" && slip.noticeKey === "unreadable");
   if (!relayable) return { kind: "none" };
 
